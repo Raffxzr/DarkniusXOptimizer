@@ -15,10 +15,10 @@ MODDIR=${0%/*}
   fi
 
   # 2. Start Local HTTP/CGI WebUI Server (127.0.0.1:8899)
-  if [ -x "/system/bin/raff-webui" ]; then
-    /system/bin/raff-webui start >/dev/null 2>&1 &
-  elif [ -f "${MODDIR}/system/bin/raff-webui" ]; then
-    sh "${MODDIR}/system/bin/raff-webui" start >/dev/null 2>&1 &
+  if [ -x "/system/bin/darknius-webui" ]; then
+    /system/bin/darknius-webui start >/dev/null 2>&1 &
+  elif [ -f "${MODDIR}/system/bin/darknius-webui" ]; then
+    sh "${MODDIR}/system/bin/darknius-webui" start >/dev/null 2>&1 &
   fi
 
   # 3. Apply saved Kernel VM Tuning profile

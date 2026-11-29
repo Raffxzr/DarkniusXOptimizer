@@ -2,7 +2,7 @@
 MODDIR="/data/adb/modules/DarkniusXOptimizer"
 [ ! -d "$MODDIR" ] && MODDIR="/data/adb/modules/RaffOptimizer"
 VERSION=$(sed -n 's/^version=//p' "$MODDIR/module.prop" 2>/dev/null | tr -d '\r')
-[ -z "$VERSION" ] && VERSION="v1.6"
+[ -z "$VERSION" ] && VERSION="v1.7"
 
 echo "=========================================================="
 echo "          DarkniusX Optimizer $VERSION by Raffxzr         "
@@ -13,7 +13,7 @@ echo "[1/4] Running Cache Cleaner..."
 
 echo ""
 echo "[2/4] Running RAM Flush (Safe Mode)..."
-/system/bin/raff-flush safe 2>/dev/null || true
+/system/bin/darknius-flush safe 2>/dev/null || true
 
 echo ""
 echo "[3/4] Running Fstrim Storage..."
@@ -21,7 +21,7 @@ echo "[3/4] Running Fstrim Storage..."
 
 echo ""
 echo "[4/4] Ensuring WebUI Server is active..."
-/system/bin/raff-webui open 2>/dev/null || true
+/system/bin/darknius-webui open 2>/dev/null || true
 
 echo "=========================================================="
 echo "Done! WebUI is also available at http://127.0.0.1:8899"

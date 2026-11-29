@@ -11,7 +11,7 @@ usage() {
   echo "       DarkniusX Optimizer $VERSION by Raffxzr           "
   echo "=========================================================="
   echo "Usage: darknius <command> [args...]"
-  echo "Alias: dx <command> | raff <command>"
+  echo "Alias: dx <command>"
   echo ""
   echo "Commands:"
   echo "  clean                 - Run cache cleaner immediately"
@@ -36,7 +36,7 @@ case "$cmd" in
     /system/bin/cleaner "$@"
     ;;
   flush)
-    /system/bin/raff-flush "$@"
+    /system/bin/darknius-flush "$@"
     ;;
   lod)
     /system/bin/darknius-lod "$@"
@@ -54,13 +54,13 @@ case "$cmd" in
     /system/bin/darknius-doze "$@"
     ;;
   freeze)
-    /system/bin/raff-freeze "$@"
+    /system/bin/darknius-freeze "$@"
     ;;
   debloat)
-    /system/bin/raff-debloat "$@"
+    /system/bin/darknius-debloat "$@"
     ;;
   webui)
-    /system/bin/raff-webui "$@"
+    /system/bin/darknius-webui "$@"
     ;;
   status)
     echo "=== DarkniusX System Status ==="

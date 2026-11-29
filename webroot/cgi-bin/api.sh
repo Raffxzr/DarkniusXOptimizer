@@ -190,7 +190,7 @@ case "$action" in
     printf '{"status":"ok","output":"%s"}' "$out"
     ;;
   flush)
-    out=$(/system/bin/raff-flush "${param3:-safe}" 2>&1 | json_escape)
+    out=$(/system/bin/darknius-flush "${param3:-safe}" 2>&1 | json_escape)
     printf '{"status":"ok","output":"%s"}' "$out"
     ;;
   clean)
@@ -261,23 +261,23 @@ case "$action" in
     printf '{"status":"ok","system":"%s","user":"%s","frozen":"%s","removed":"%s"}' "$sys_pkgs" "$usr_pkgs" "$frz_pkgs" "$rem_pkgs"
     ;;
   freeze)
-    out=$(/system/bin/raff-freeze freeze "$param1" --user "${param2:-all}" 2>&1 | json_escape)
+    out=$(/system/bin/darknius-freeze freeze "$param1" --user "${param2:-all}" 2>&1 | json_escape)
     printf '{"status":"ok","output":"%s"}' "$out"
     ;;
   unfreeze)
-    out=$(/system/bin/raff-freeze unfreeze "$param1" --user "${param2:-all}" 2>&1 | json_escape)
+    out=$(/system/bin/darknius-freeze unfreeze "$param1" --user "${param2:-all}" 2>&1 | json_escape)
     printf '{"status":"ok","output":"%s"}' "$out"
     ;;
   remove)
     if [ "$param3" = "systemless" ]; then
-      out=$(/system/bin/raff-debloat remove "$param1" --user "${param2:-all}" --systemless 2>&1 | json_escape)
+      out=$(/system/bin/darknius-debloat remove "$param1" --user "${param2:-all}" --systemless 2>&1 | json_escape)
     else
-      out=$(/system/bin/raff-debloat remove "$param1" --user "${param2:-all}" 2>&1 | json_escape)
+      out=$(/system/bin/darknius-debloat remove "$param1" --user "${param2:-all}" 2>&1 | json_escape)
     fi
     printf '{"status":"ok","output":"%s"}' "$out"
     ;;
   restore)
-    out=$(/system/bin/raff-debloat restore "$param1" --user "${param2:-all}" 2>&1 | json_escape)
+    out=$(/system/bin/darknius-debloat restore "$param1" --user "${param2:-all}" 2>&1 | json_escape)
     printf '{"status":"ok","output":"%s"}' "$out"
     ;;
   logs)

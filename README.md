@@ -37,8 +37,6 @@ System maintenance and performance module for Magisk, KernelSU, and APatch.
 | Debloat / Restore | `su -c darknius-debloat <remove\|restore> <pkg> --user all` | Add `--systemless` for `.replace` |
 | WebUI | `su -c darknius-webui open` | Start CGI server and open UI |
 
-Legacy `raff*` command aliases remain supported.
-
 ## Installation
 
 1. Download `DarkniusXOptimizer-v*.zip` from [Releases](https://github.com/Raffxzr/DarkniusXOptimizer/releases).

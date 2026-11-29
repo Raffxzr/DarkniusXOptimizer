@@ -251,7 +251,7 @@
         return { status: 'ok', output: stripAnsi(out).trim() };
       }
       if (action === 'flush') {
-        const out = await runShell(`/system/bin/raff-flush "${sanitizeArg(params.mode || 'safe')}"`);
+        const out = await runShell(`/system/bin/darknius-flush "${sanitizeArg(params.mode || 'safe')}"`);
         return { status: 'ok', output: stripAnsi(out).trim() };
       }
       if (action === 'clean') {
@@ -321,16 +321,16 @@
         };
       }
       if (action === 'freeze' || action === 'unfreeze') {
-        const out = await runShell(`/system/bin/raff-freeze ${action} "${sanitizeArg(params.pkg)}" --user "${sanitizeArg(params.user || 'all')}"`);
+        const out = await runShell(`/system/bin/darknius-freeze ${action} "${sanitizeArg(params.pkg)}" --user "${sanitizeArg(params.user || 'all')}"`);
         return { status: 'ok', output: stripAnsi(out).trim() };
       }
       if (action === 'remove') {
         const flag = params.mode === 'systemless' ? '--systemless' : '';
-        const out = await runShell(`/system/bin/raff-debloat remove "${sanitizeArg(params.pkg)}" --user "${sanitizeArg(params.user || 'all')}" ${flag}`);
+        const out = await runShell(`/system/bin/darknius-debloat remove "${sanitizeArg(params.pkg)}" --user "${sanitizeArg(params.user || 'all')}" ${flag}`);
         return { status: 'ok', output: stripAnsi(out).trim() };
       }
       if (action === 'restore') {
-        const out = await runShell(`/system/bin/raff-debloat restore "${sanitizeArg(params.pkg)}" --user "${sanitizeArg(params.user || 'all')}"`);
+        const out = await runShell(`/system/bin/darknius-debloat restore "${sanitizeArg(params.pkg)}" --user "${sanitizeArg(params.user || 'all')}"`);
         return { status: 'ok', output: stripAnsi(out).trim() };
       }
       if (action === 'logs') {
@@ -1195,7 +1195,7 @@
         const mode = btn.dataset.flush;
         closeModal();
         showToast(`Running RAM Flush mode ${mode}...`);
-        logConsole(`$ raff-flush ${mode}`, true);
+        logConsole(`$ darknius-flush ${mode}`, true);
         const res = await apiCall('flush', { mode });
         logConsole(res.output || `RAM Flush (${mode}) completed.`, false);
         showToast(res.status === 'ok' ? `RAM Flush ${mode} complete` : (res.output || 'Flush error'));
@@ -1451,7 +1451,7 @@
     // RAM Flush, Fstrim, Clean, Thermal, Doze on Tweaks
     $('btn-tweaks-flush-safe').addEventListener('click', async () => {
       showToast('Running RAM Flush (Safe)...');
-      logConsole('$ raff-flush safe', true);
+      logConsole('$ darknius-flush safe', true);
       const res = await apiCall('flush', { mode: 'safe' });
       logConsole(res.output || 'RAM Flush complete.', false);
       showToast(res.status === 'ok' ? 'RAM Flush Safe done' : (res.output || 'Flush error'));
