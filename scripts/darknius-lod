@@ -1,10 +1,37 @@
 #!/system/bin/sh
-# DarkniusX - Pixel LOD Scaler (Grafik MC)
+# DarkniusX - Pixel LOD Scaler
 CONFIG_DIR="/data/adb/darkniusx/config"
 CONF_FILE="${CONFIG_DIR}/lod.conf"
+LEVEL_FILE="${CONFIG_DIR}/lod_level"
+APP_LEVELS_FILE="${CONFIG_DIR}/lod_apps.conf"
 mkdir -p "${CONFIG_DIR}"
 
-LOD_FLAGS="CompileJobIsThreadSafe:LinkJobIsThreadSafe:ForceTextureLodOffset4"
+make_lod_flags() {
+  local lvl="${1:-4}"
+  case "$lvl" in
+    1|2|3|4) ;;
+    *) lvl="4" ;;
+  esac
+  echo "CompileJobIsThreadSafe:LinkJobIsThreadSafe:ForceTextureLodOffset${lvl}"
+}
+
+read_level() {
+  local prop_val
+  prop_val=$(getprop debug.angle.feature_overrides_enabled 2>/dev/null)
+  case "$prop_val" in
+    *ForceTextureLodOffset1*) echo "1" ;;
+    *ForceTextureLodOffset2*) echo "2" ;;
+    *ForceTextureLodOffset3*) echo "3" ;;
+    *ForceTextureLodOffset4*) echo "4" ;;
+    *)
+      if [ -f "$LEVEL_FILE" ]; then
+        cat "$LEVEL_FILE" 2>/dev/null
+      else
+        echo "4"
+      fi
+      ;;
+  esac
+}
 
 get_status() {
   local prop_val
@@ -13,14 +40,16 @@ get_status() {
   sel_pkg=$(cmd settings get global angle_gl_driver_selection_pkgs 2>/dev/null)
   local all_angle
   all_angle=$(cmd settings get global angle_gl_driver_all_angle 2>/dev/null)
+  local lvl
+  lvl=$(read_level)
 
   if [ -n "$prop_val" ] && [ "$prop_val" != '""' ]; then
     if [ "$all_angle" = "1" ]; then
-      echo "ENABLED (Global / All Apps)"
+      echo "ENABLED (+${lvl} Global / All Apps)"
     elif [ -n "$sel_pkg" ] && [ "$sel_pkg" != "null" ]; then
-      echo "ENABLED (Target: $sel_pkg)"
+      echo "ENABLED (+${lvl} Target: $sel_pkg)"
     else
-      echo "ENABLED (Custom)"
+      echo "ENABLED (+${lvl} Custom)"
     fi
   else
     echo "DISABLED"
@@ -29,24 +58,46 @@ get_status() {
 
 enable_lod() {
   local target="$1"
-  setprop debug.angle.feature_overrides_enabled "$LOD_FLAGS"
+  local lvl="${2:-4}"
+  case "$lvl" in
+    1|2|3|4) ;;
+    *) lvl=$(cat "$LEVEL_FILE" 2>/dev/null || echo "4") ;;
+  esac
+  case "$lvl" in
+    1|2|3|4) ;;
+    *) lvl="4" ;;
+  esac
+
+  local flags
+  flags=$(make_lod_flags "$lvl")
+  setprop debug.angle.feature_overrides_enabled "$flags"
+  echo "$lvl" > "$LEVEL_FILE"
 
   if [ -z "$target" ] || [ "$target" = "all" ]; then
     cmd settings put global angle_gl_driver_all_angle 1
     cmd settings delete global angle_gl_driver_selection_pkgs 2>/dev/null || true
     cmd settings delete global angle_gl_driver_selection_values 2>/dev/null || true
     echo "all" > "$CONF_FILE"
-    echo "[LOD] Pixel LOD Scaler enabled globally (All Apps)."
+    echo "[LOD] Pixel LOD Scaler +${lvl} enabled globally (All Apps)."
   else
     cmd settings delete global angle_gl_driver_all_angle 2>/dev/null || true
     cmd settings put global angle_gl_driver_selection_pkgs "$target"
     cmd settings put global angle_gl_driver_selection_values "angle"
     echo "$target" > "$CONF_FILE"
-    echo "[LOD] Pixel LOD Scaler enabled for target app: $target"
+    touch "$APP_LEVELS_FILE"
+    sed -i "\|^${target}:|d" "$APP_LEVELS_FILE" 2>/dev/null || true
+    echo "${target}:${lvl}" >> "$APP_LEVELS_FILE"
+    echo "[LOD] Pixel LOD Scaler +${lvl} enabled for target app: $target"
   fi
 }
 
 disable_lod() {
+  local target="$1"
+  if [ -n "$target" ] && [ "$target" != "all" ]; then
+    [ -f "$APP_LEVELS_FILE" ] && sed -i "\|^${target}:|d" "$APP_LEVELS_FILE" 2>/dev/null || true
+  else
+    [ -f "$APP_LEVELS_FILE" ] && : > "$APP_LEVELS_FILE"
+  fi
   setprop debug.angle.feature_overrides_enabled ""
   cmd settings delete global angle_gl_driver_all_angle 2>/dev/null || true
   cmd settings delete global angle_gl_driver_selection_pkgs 2>/dev/null || true
@@ -57,31 +108,51 @@ disable_lod() {
 
 case "$1" in
   enable|on)
-    enable_lod "$2"
+    enable_lod "$2" "$3"
     ;;
   disable|off)
-    disable_lod
+    disable_lod "$2"
     ;;
   status-badge)
     prop_val=$(getprop debug.angle.feature_overrides_enabled 2>/dev/null)
     sel_pkg=$(cmd settings get global angle_gl_driver_selection_pkgs 2>/dev/null)
     all_angle=$(cmd settings get global angle_gl_driver_all_angle 2>/dev/null)
+    lvl=$(read_level)
     if [ -n "$prop_val" ] && [ "$prop_val" != '""' ]; then
       if [ "$all_angle" = "1" ]; then
-        echo "Global Active"
+        echo "Global +${lvl}"
       elif [ -n "$sel_pkg" ] && [ "$sel_pkg" != "null" ]; then
-        echo "App Active"
+        echo "App +${lvl}"
       else
-        echo "Active"
+        echo "Active +${lvl}"
       fi
     else
       echo "Disabled"
     fi
     ;;
+  status-json)
+    prop_val=$(getprop debug.angle.feature_overrides_enabled 2>/dev/null)
+    sel_pkg=$(cmd settings get global angle_gl_driver_selection_pkgs 2>/dev/null)
+    all_angle=$(cmd settings get global angle_gl_driver_all_angle 2>/dev/null)
+    lvl=$(read_level)
+    en=0
+    [ -n "$prop_val" ] && [ "$prop_val" != '""' ] && en=1
+    tgt=$(cat "$CONF_FILE" 2>/dev/null)
+    if [ -z "$tgt" ] || [ "$tgt" = "null" ]; then
+      if [ -n "$sel_pkg" ] && [ "$sel_pkg" != "null" ]; then
+        tgt="$sel_pkg"
+      else
+        tgt="all"
+      fi
+    fi
+    [ "$all_angle" = "1" ] && tgt="all"
+    app_map=$(cat "$APP_LEVELS_FILE" 2>/dev/null | tr '\n' ',' | sed 's/,$//')
+    printf '{"status":"ok","enabled":"%s","level":"%s","target":"%s","apps":"%s"}' "$en" "$lvl" "$tgt" "$app_map"
+    ;;
   status)
-    echo "Pixel LOD Scaler (Grafik MC): $(get_status)"
+    echo "Pixel LOD Scaler: $(get_status)"
     ;;
   *)
-    echo "Usage: darknius-lod {enable [pkg|all]|disable|status}"
+    echo "Usage: darknius-lod {enable [pkg|all] [1..4]|disable|status|status-json}"
     ;;
 esac

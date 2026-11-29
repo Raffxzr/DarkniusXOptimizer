@@ -1,5 +1,25 @@
 # DarkniusX Optimizer Changelog
 
+## [v1.7] - Monochrome Material Expressive WebUI
+
+### Changed
+- Redesigned WebUI with a Monochrome Material Expressive layout (`Home`, `App list`, `Tweaks`, `Settings`), floating bottom pill navigation, and dedicated sub-pages (`App settings`, `Kernel & Storage`, `Thermal Engine`, `Personalization`, `About`, `Execution Console & Logs`).
+- Focused `Home` on banner status (`Running`, `PID`, bridge type), `Current profile`, `Root access`, and expandable device/system telemetry (`Kernel version`, `Device name`, `Android version`, `DarkniusX version`, `RAM & ZRAM`, `Arch & Profiles`).
+- Upgraded `Pixel LOD Scaler` (`darknius-lod`) to support configurable levels `+1` to `+4` (`ForceTextureLodOffset1..4`) per package or globally, removed the old `Grafik MC` label, and restored saved levels across reboot in `service.sh`.
+
+### Added
+- Added interactive `Personalization` settings with `Material Expressive` / `Material You` engines, four seed palettes (`Monochrome`, `Warm Sand`, `Rose Ash`, `Cool Slate`), contrast themes (`Auto`, `Light`, `Dark`, `AMOLED`), accent intensity, corner roundness, text scale, frosted navbar, custom banner picker, and scroll animation toggles saved in `localStorage`.
+- Added an `About` sub-page linking to the repository, releases, MIT license text, maintainer, and upstream credits (`Licking-Thermal`, `taamarin/cleaner`, `Extreme-GMS-Doze`, `universal-gms-doze`).
+- Added `action=lod_status` and expanded `action=stats` device fields inside `webroot/cgi-bin/api.sh` and the KernelSU bridge in `webroot/app.js`.
+
+### Fixed
+- Fixed `App settings` sub-page navigation when tapping any package row in `App list`, keeping Freeze (`pm suspend`), Debloat/Restore, per-app Thermal overrides, RAM Flush whitelist, and Pixel LOD in one place.
+- Fixed Tweaks LOD target selection resetting while changing dropdown targets and cleared stale per-app LOD badges when disabling Pixel LOD globally.
+- Fixed `build.sh` zip verification pipeline failures caused by `SIGPIPE` under `set -euo pipefail`.
+- Improved mobile Chrome layout resilience, non-text control border contrast, keyboard focus/Escape navigation, single `<main>` / `<h1>` semantics, and `44px` minimum tap targets.
+
+---
+
 ## [v1.6] - Chrome WebUI Layout Fix & Full Thermal Killer Engine
 
 ### Fixed

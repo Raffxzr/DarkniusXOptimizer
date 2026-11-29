@@ -12,6 +12,7 @@ param1=""
 param2=""
 param3=""
 val_target=""
+val_level=""
 val_profile=""
 val_limit=""
 val_sched=""
@@ -34,6 +35,7 @@ for pair in $QUERY_STRING; do
     user) param2="$val" ;;
     mode) param3="$val" ;;
     target) val_target="$val" ;;
+    level) val_level="$val" ;;
     profile) val_profile="$val" ;;
     limit) val_limit="$val" ;;
     sched|interval) val_sched="$val" ;;
@@ -53,6 +55,8 @@ DATA_DIR="/data/adb/darkniusx"
 [ ! -d "$DATA_DIR" ] && DATA_DIR="/data/adb/raffoptimizer"
 RUN_DIR="${DATA_DIR}/run"
 CONFIG_DIR="${DATA_DIR}/config"
+MODDIR="/data/adb/modules/DarkniusXOptimizer"
+[ ! -d "$MODDIR" ] && MODDIR="/data/adb/modules/RaffOptimizer"
 mkdir -p "${RUN_DIR}" "${CONFIG_DIR}"
 
 json_escape() {
@@ -77,10 +81,41 @@ case "$action" in
       temp_info=$(awk -v t="$ztemp" 'BEGIN {printf "%.1f°C", t/1000}')
     fi
 
+    kernel=$(uname -r 2>/dev/null | tr -d '\r\n')
+    [ -z "$kernel" ] && kernel="Unknown"
+
+    if command -v getprop >/dev/null 2>&1; then
+      mkt=$(getprop ro.product.marketname 2>/dev/null | tr -d '\r\n')
+      mfg=$(getprop ro.product.manufacturer 2>/dev/null | tr -d '\r\n')
+      mdl=$(getprop ro.product.model 2>/dev/null | tr -d '\r\n')
+      cod=$(getprop ro.product.device 2>/dev/null | tr -d '\r\n')
+      rel=$(getprop ro.build.version.release 2>/dev/null | tr -d '\r\n')
+      sdk=$(getprop ro.build.version.sdk 2>/dev/null | tr -d '\r\n')
+      abi=$(getprop ro.product.cpu.abi 2>/dev/null | tr -d '\r\n')
+    fi
+    dev_name="${mkt:-${mfg:+$mfg }${mdl}}"
+    [ -n "$cod" ] && [ -n "$dev_name" ] && dev_name="${dev_name} (${cod})"
+    [ -z "$dev_name" ] && dev_name=$(uname -n 2>/dev/null || echo "Android Device")
+    android_ver="Android ${rel:-N/A}"
+    [ -n "$sdk" ] && android_ver="Android ${rel} (SDK ${sdk})"
+    arch_info="${abi:-$(uname -m 2>/dev/null || echo arm64)}"
+
+    mod_v=$(sed -n 's/^version=//p' "${MODDIR}/module.prop" 2>/dev/null | tr -d '\r\n' | head -n 1)
+    mod_vc=$(sed -n 's/^versionCode=//p' "${MODDIR}/module.prop" 2>/dev/null | tr -d '\r\n' | head -n 1)
+    mod_ver="${mod_v:-v1.7} (build ${mod_vc:-170})"
+
     users=$(pm list users 2>/dev/null | grep "UserInfo{" | sed -E 's/.*UserInfo\{([0-9]+):([^:]+):.*/\1:\2/' | tr '\n' ',' | sed 's/,$//')
     cleaner_pid=$(ps -ef 2>/dev/null | grep -E "crond -c /data/adb/(darkniusx|raffoptimizer)/run" | grep -v grep | awk '{print $2}' | head -n 1)
+    therm_pid=$(cat "${RUN_DIR}/thermal.pid" 2>/dev/null | tr -d '\r\n')
     svc_status="Stopped"
-    [ -n "$cleaner_pid" ] && svc_status="Running (PID: $cleaner_pid)"
+    main_pid=""
+    if [ -n "$cleaner_pid" ]; then
+      svc_status="Running (PID: $cleaner_pid)"
+      main_pid="$cleaner_pid"
+    elif [ -n "$therm_pid" ]; then
+      svc_status="Thermal (PID: $therm_pid)"
+      main_pid="$therm_pid"
+    fi
 
     lod_st=$(/system/bin/darknius-lod status-badge 2>/dev/null | tr -d '\r\n')
     [ -z "$lod_st" ] && lod_st="Disabled"
@@ -91,8 +126,40 @@ case "$action" in
     doze_st=$(/system/bin/darknius-doze status-badge 2>/dev/null | tr -d '\r\n')
     [ -z "$doze_st" ] && doze_st="Disabled"
 
-    printf '{"status":"ok","mem":"%s","zram":"%s","temp":"%s","users":"%s","service":"%s","lod":"%s","thermal":"%s","vm":"%s","doze":"%s"}' \
-      "$mem" "$zram" "$temp_info" "$users" "$svc_status" "$lod_st" "$thermal_st" "$vm_st" "$doze_st"
+    printf '{"status":"ok","mem":"%s","zram":"%s","temp":"%s","users":"%s","service":"%s","pid":"%s","kernel":"%s","device":"%s","android":"%s","arch":"%s","mod_ver":"%s","lod":"%s","thermal":"%s","vm":"%s","doze":"%s"}' \
+      "$(printf '%s' "$mem" | json_escape)" \
+      "$(printf '%s' "$zram" | json_escape)" \
+      "$(printf '%s' "$temp_info" | json_escape)" \
+      "$(printf '%s' "${users:-0:Owner}" | json_escape)" \
+      "$(printf '%s' "$svc_status" | json_escape)" \
+      "$(printf '%s' "$main_pid" | json_escape)" \
+      "$(printf '%s' "$kernel" | json_escape)" \
+      "$(printf '%s' "$dev_name" | json_escape)" \
+      "$(printf '%s' "$android_ver" | json_escape)" \
+      "$(printf '%s' "$arch_info" | json_escape)" \
+      "$(printf '%s' "$mod_ver" | json_escape)" \
+      "$(printf '%s' "$lod_st" | json_escape)" \
+      "$(printf '%s' "$thermal_st" | json_escape)" \
+      "$(printf '%s' "$vm_st" | json_escape)" \
+      "$(printf '%s' "$doze_st" | json_escape)"
+    ;;
+  lod_status)
+    out=$(/system/bin/darknius-lod status-json 2>/dev/null)
+    if [ -n "$out" ]; then
+      printf '%s' "$out"
+    else
+      printf '{"status":"ok","enabled":"0","level":"4","target":"all","apps":""}'
+    fi
+    ;;
+  lod_toggle)
+    tgt="${val_target:-$param1}"
+    if [ "$param3" = "disable" ] || [ "$param3" = "off" ]; then
+      out=$(/system/bin/darknius-lod disable "$tgt" 2>&1 | json_escape)
+    else
+      out=$(/system/bin/darknius-lod "${param3:-enable}" "$tgt" "${val_level:-4}" 2>&1 | json_escape)
+    fi
+    st=$(/system/bin/darknius-lod status-badge 2>/dev/null | tr -d '\r\n')
+    printf '{"status":"ok","output":"%s","lod_status":"%s"}' "$out" "${st:-Disabled}"
     ;;
   thermal_status)
     out=$(/system/bin/darknius-thermal status-json 2>/dev/null)
@@ -138,12 +205,6 @@ case "$action" in
       out=$($svc_script start 2>&1 | json_escape)
     fi
     printf '{"status":"ok","output":"%s"}' "$out"
-    ;;
-  lod_toggle)
-    tgt="${val_target:-$param1}"
-    out=$(/system/bin/darknius-lod "${param3:-enable}" "$tgt" 2>&1 | json_escape)
-    st=$(/system/bin/darknius-lod status-badge 2>/dev/null | tr -d '\r\n')
-    printf '{"status":"ok","output":"%s","lod_status":"%s"}' "$out" "${st:-Disabled}"
     ;;
   fstrim)
     out=$(/system/bin/darknius-fstrim 2>&1 | json_escape)
@@ -232,6 +293,7 @@ case "$action" in
     > "${RUN_DIR}/thermal.log" 2>/dev/null
     > "${RUN_DIR}/debloat.log" 2>/dev/null
     > "${RUN_DIR}/freeze.log" 2>/dev/null
+    > "${RUN_DIR}/doze.log" 2>/dev/null
     printf '{"status":"ok","output":"All module logs cleared."}'
     ;;
   *)

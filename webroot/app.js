@@ -1,214 +1,242 @@
+/* DarkniusX Optimizer WebUI Controller */
 (() => {
-  const DEFAULT_ACCENT = '#e53935';
-  const STORAGE_KEY = 'darknius_accent';
+  'use strict';
 
-  function applyAccentColor(hex) {
-    document.documentElement.style.setProperty('--active-accent', hex || DEFAULT_ACCENT);
-  }
-
-  try {
-    applyAccentColor(localStorage.getItem(STORAGE_KEY) || DEFAULT_ACCENT);
-  } catch (_) {
-    applyAccentColor(DEFAULT_ACCENT);
-  }
-
-  let pkgState = {
-    system: [],
-    user: [],
-    frozen: new Set(),
-    removed: new Set()
+  const PERS_STORAGE_KEY = 'darknius_personalization_v1';
+  const PERS_DEFAULTS = {
+    theme: 'auto',
+    engine: 'expressive',
+    seed: 'monochrome',
+    accentIntensity: 100,
+    roundness: 'rounded',
+    textScale: 100,
+    navCorners: 32,
+    navSize: 100,
+    navVibrant: false,
+    navLabels: 'selected',
+    bannerEnabled: true,
+    bannerCustomDataUrl: '',
+    gradientOpacity: 50,
+    frosted: false,
+    scrollAnim: true
   };
 
-  let thermalState = {
-    availablePolicies: ['stepwise', 'userspace', 'power_allocator'],
-    apps: [],
-    appConfigs: {},
-    editingPkg: null
+  let pers = loadPersonalization();
+
+  const state = {
+    bridgeReady: false,
+    stats: null,
+    selectedUser: 'all',
+    pkgFilter: 'all',
+    searchQuery: '',
+    pkgLimit: 80,
+    pkgLoading: false,
+    pkgLoaded: false,
+    pkgError: null,
+    pkgs: {
+      system: [],
+      user: [],
+      frozen: new Set(),
+      removed: new Set()
+    },
+    whitelist: new Set(),
+    thermal: {
+      enabled: false,
+      mode: 'static',
+      aggressive: false,
+      disableHal: false,
+      disablePanic: false,
+      zoneMode: 'spoof',
+      policy: 'stepwise',
+      availablePolicies: ['stepwise', 'userspace', 'power_allocator'],
+      fastCharge: false,
+      fastChargeSupported: false,
+      apps: [],
+      appConfigs: {},
+      badge: 'Stock'
+    },
+    lod: {
+      enabled: false,
+      level: '4',
+      target: 'all',
+      appLevels: {},
+      badge: 'Disabled'
+    },
+    cleaner: {
+      limit: '1024000',
+      cron: '0 */6 * * *'
+    },
+    currentTab: 'home',
+    subStack: [],
+    activeAppPkg: null,
+    activeAppIsSys: false,
+    lastFocusEl: null,
+    toastTimer: null
   };
+
+  /* Utilities */
+  function $(id) {
+    return document.getElementById(id);
+  }
 
   function hasKsuBridge() {
     return typeof window.ksu !== 'undefined' && typeof window.ksu.exec === 'function';
   }
 
   function stripAnsi(str) {
-    return (str || '').replace(/\x1b\[[0-9;]*m/g, '');
+    return String(str || '').replace(/\x1b\[[0-9;]*m/g, '');
+  }
+
+  function sanitizeArg(val) {
+    return String(val || '').replace(/["`$\\;|&<>\n\r]/g, '');
+  }
+
+  function escapeHtml(str) {
+    return String(str || '')
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;');
   }
 
   function nowTime() {
     return new Date().toLocaleTimeString('en-GB', { hour12: false });
   }
 
-  function wrapSpanWithMarquee(spanEl) {
-    if (!spanEl || spanEl.classList.contains('marquee-clip') || spanEl.querySelector('.marquee-track')) return;
-    const text = spanEl.textContent;
-    spanEl.classList.add('marquee-clip');
-    spanEl.textContent = '';
-    const track = document.createElement('span');
-    track.className = 'marquee-track';
-    track.textContent = text;
-    spanEl.appendChild(track);
+  function showToast(msg) {
+    const el = $('toast-bar');
+    if (!el || !msg) return;
+    el.textContent = msg;
+    el.hidden = false;
+    if (state.toastTimer) clearTimeout(state.toastTimer);
+    state.toastTimer = setTimeout(() => {
+      el.hidden = true;
+    }, 2600);
   }
 
-  function setupMarqueeElements() {
-    document.querySelectorAll('.m3-btn > span, .nav-item > span, .terminal-title > span:last-child').forEach(wrapSpanWithMarquee);
-
-    document.querySelectorAll('select.m3-select').forEach((sel) => {
-      if (sel.parentElement && sel.parentElement.classList.contains('select-wrap')) return;
-      const wrap = document.createElement('div');
-      wrap.className = 'm3-field-wrap select-wrap';
-      sel.parentNode.insertBefore(wrap, sel);
-      wrap.appendChild(sel);
-
-      const overlay = document.createElement('div');
-      overlay.className = 'select-marquee-overlay';
-      overlay.innerHTML = `<span class="marquee-clip"><span class="marquee-track"></span></span>`;
-      wrap.appendChild(overlay);
-
-      sel.addEventListener('change', () => syncSelectOverlay(sel));
-      syncSelectOverlay(sel);
-    });
-
-    document.querySelectorAll('input.m3-input[placeholder]').forEach((inp) => {
-      if (inp.parentElement && inp.parentElement.classList.contains('input-wrap')) return;
-      const wrap = document.createElement('div');
-      wrap.className = 'm3-field-wrap input-wrap';
-      inp.parentNode.insertBefore(wrap, inp);
-      wrap.appendChild(inp);
-
-      const overlay = document.createElement('div');
-      overlay.className = 'input-placeholder-overlay';
-      const placeholderText = inp.getAttribute('placeholder') || '';
-      overlay.innerHTML = `<span class="marquee-clip"><span class="marquee-track"></span></span>`;
-      overlay.querySelector('.marquee-track').textContent = placeholderText;
-      wrap.appendChild(overlay);
-
-      const updateInputState = () => {
-        wrap.classList.toggle('has-value', inp.value.length > 0);
-      };
-      inp.addEventListener('input', updateInputState);
-      inp.addEventListener('focus', () => wrap.classList.add('is-focused'));
-      inp.addEventListener('blur', () => {
-        wrap.classList.remove('is-focused');
-        updateInputState();
-      });
-      updateInputState();
-    });
-
-    refreshAllMarquees();
+  function logConsole(line, busy = false) {
+    const pre = $('live-console-output');
+    const dot = $('term-dot-live');
+    if (dot) dot.classList.toggle('ok', !busy);
+    if (!pre) return;
+    const clean = stripAnsi(line).trim();
+    if (!clean) return;
+    pre.textContent += `\n[${nowTime()}] ${clean}`;
+    pre.scrollTop = pre.scrollHeight;
   }
 
-  function syncSelectOverlay(sel) {
-    if (!sel || !sel.parentElement) return;
-    const track = sel.parentElement.querySelector('.select-marquee-overlay .marquee-track');
-    if (!track) return;
-    const opt = sel.options[sel.selectedIndex] || sel.options[0];
-    track.textContent = opt ? opt.textContent : '';
-    requestAnimationFrame(refreshAllMarquees);
-  }
-
-  function refreshAllMarquees() {
-    document.querySelectorAll('.marquee-clip').forEach((clip) => {
-      const track = clip.querySelector('.marquee-track');
-      if (!track) return;
-      clip.classList.remove('is-overflowing');
-      clip.style.removeProperty('--scroll-dist');
-      clip.style.removeProperty('--marquee-duration');
-
-      const clipWidth = clip.clientWidth;
-      const trackWidth = track.scrollWidth;
-      if (clipWidth > 0 && trackWidth > clipWidth + 2) {
-        const dist = -(trackWidth - clipWidth + 6);
-        const duration = Math.max(4.5, Math.min(12, Math.abs(dist) / 22 + 3.5));
-        clip.style.setProperty('--scroll-dist', `${dist}px`);
-        clip.style.setProperty('--marquee-duration', `${duration.toFixed(1)}s`);
-        clip.classList.add('is-overflowing');
-      }
-    });
-  }
-
-  window.addEventListener('resize', () => {
-    requestAnimationFrame(refreshAllMarquees);
-  });
-
-  function writeTerm(termId, dotId, message, isBusy = false) {
-    const term = document.getElementById(termId);
-    const dot = document.getElementById(dotId);
-    if (dot) dot.classList.toggle('busy', isBusy);
-    if (!term) return;
-    const cleanMsg = stripAnsi(message).trim();
-    if (cleanMsg) {
-      term.textContent += `\n[${nowTime()}] ${cleanMsg}`;
-      term.scrollTop = term.scrollHeight;
-    }
-  }
-
+  /* Bridge (KSU and HTTP CGI) */
   function runShell(cmd) {
     return new Promise((resolve) => {
-      if (hasKsuBridge()) {
-        const cbName = 'ksu_cb_' + Date.now() + '_' + Math.floor(Math.random() * 10000);
-        window[cbName] = (errno, stdout, stderr) => {
-          delete window[cbName];
-          resolve((stdout || '') + (stderr ? '\n' + stderr : ''));
-        };
-        try {
-          window.ksu.exec(cmd, '{}', cbName);
-        } catch (e) {
-          resolve('Error: ' + e.message);
-        }
-      } else {
+      if (!hasKsuBridge()) {
         resolve(null);
+        return;
+      }
+      const cb = 'dx_cb_' + Date.now() + '_' + Math.floor(Math.random() * 100000);
+      window[cb] = (_errno, stdout, stderr) => {
+        delete window[cb];
+        resolve(String(stdout || '') + (stderr ? '\n' + stderr : ''));
+      };
+      try {
+        window.ksu.exec(cmd, '{}', cb);
+      } catch (e) {
+        delete window[cb];
+        resolve('Error: ' + e.message);
       }
     });
-  }
-
-  function sanitizeArg(val) {
-    return String(val || '').replace(/["`$\\;|&<>]/g, '');
   }
 
   async function apiCall(action, params = {}) {
     if (hasKsuBridge()) {
       if (action === 'stats') {
-        const mem = await runShell("awk '/MemTotal/ {t=$2} /MemAvailable/ {a=$2} END {if(t>0) printf \"%d / %d MB (%d%%)\", (t-a)/1024, t/1024, ((t-a)*100)/t}' /proc/meminfo");
-        const zram = await runShell("awk '/SwapTotal/ {st=$2} /SwapFree/ {sf=$2} END {if(st>0) printf \"%d / %d MB (%d%%)\", (st-sf)/1024, st/1024, ((st-sf)*100)/st; else print \"Disabled\"}' /proc/meminfo");
-        const temp = await runShell("if [ -f /sys/class/power_supply/battery/temp ]; then awk '{printf \"%.1f°C\", $1/10}' /sys/class/power_supply/battery/temp; else awk '{printf \"%.1f°C\", $1/1000}' /sys/class/thermal/thermal_zone0/temp 2>/dev/null; fi");
-        const users = await runShell("pm list users 2>/dev/null | grep 'UserInfo{' | sed -E 's/.*UserInfo\\{([0-9]+):([^:]+):.*/\\1:\\2/' | tr '\\n' ',' | sed 's/,$//'");
-        const service = await runShell("ps -ef 2>/dev/null | grep -E 'crond -c /data/adb/(darkniusx|raffoptimizer)/run' | grep -v grep | awk '{print $2}' | head -n 1");
-        const lod = await runShell("/system/bin/darknius-lod status-badge 2>/dev/null");
-        const thermal = await runShell("/system/bin/darknius-thermal status-badge 2>/dev/null");
-        const vm = await runShell("/system/bin/darknius-vm status-badge 2>/dev/null");
-        const doze = await runShell("/system/bin/darknius-doze status-badge 2>/dev/null");
+        const [mem, zram, temp, kernel, dev, rel, sdk, abi, modVer, modVc, users, cPid, tPid, lod, thermal, vm, doze] = await Promise.all([
+          runShell("awk '/MemTotal/ {t=$2} /MemAvailable/ {a=$2} END {if(t>0) printf \"%d / %d MB (%d%%)\", (t-a)/1024, t/1024, ((t-a)*100)/t}' /proc/meminfo"),
+          runShell("awk '/SwapTotal/ {st=$2} /SwapFree/ {sf=$2} END {if(st>0) printf \"%d / %d MB (%d%%)\", (st-sf)/1024, st/1024, ((st-sf)*100)/st; else print \"Disabled\"}' /proc/meminfo"),
+          runShell("if [ -f /sys/class/power_supply/battery/temp ]; then awk '{printf \"%.1f°C\", $1/10}' /sys/class/power_supply/battery/temp; else awk '{printf \"%.1f°C\", $1/1000}' /sys/class/thermal/thermal_zone0/temp 2>/dev/null; fi"),
+          runShell('uname -r 2>/dev/null'),
+          runShell('m=$(getprop ro.product.marketname); [ -z "$m" ] && m="$(getprop ro.product.manufacturer) $(getprop ro.product.model)"; c=$(getprop ro.product.device); [ -n "$c" ] && echo "$m ($c)" || echo "$m"'),
+          runShell('getprop ro.build.version.release 2>/dev/null'),
+          runShell('getprop ro.build.version.sdk 2>/dev/null'),
+          runShell('getprop ro.product.cpu.abi 2>/dev/null'),
+          runShell("sed -n 's/^version=//p' /data/adb/modules/DarkniusXOptimizer/module.prop /data/adb/modules/RaffOptimizer/module.prop 2>/dev/null | head -n 1"),
+          runShell("sed -n 's/^versionCode=//p' /data/adb/modules/DarkniusXOptimizer/module.prop /data/adb/modules/RaffOptimizer/module.prop 2>/dev/null | head -n 1"),
+          runShell("pm list users 2>/dev/null | grep 'UserInfo{' | sed -E 's/.*UserInfo\\{([0-9]+):([^:]+):.*/\\1:\\2/' | tr '\\n' ',' | sed 's/,$//'"),
+          runShell("ps -ef 2>/dev/null | grep -E 'crond -c /data/adb/(darkniusx|raffoptimizer)/run' | grep -v grep | awk '{print $2}' | head -n 1"),
+          runShell('cat /data/adb/darkniusx/run/thermal.pid 2>/dev/null'),
+          runShell('/system/bin/darknius-lod status-badge 2>/dev/null'),
+          runShell('/system/bin/darknius-thermal status-badge 2>/dev/null'),
+          runShell('/system/bin/darknius-vm status-badge 2>/dev/null'),
+          runShell('/system/bin/darknius-doze status-badge 2>/dev/null')
+        ]);
 
+        const cleanC = (cPid || '').trim();
+        const cleanT = (tPid || '').trim();
+        let svc = 'Stopped';
+        let pid = '';
+        if (cleanC) {
+          svc = `Running (PID: ${cleanC})`;
+          pid = cleanC;
+        } else if (cleanT) {
+          svc = `Thermal (PID: ${cleanT})`;
+          pid = cleanT;
+        }
+
+        const r = (rel || '').trim();
+        const s = (sdk || '').trim();
         return {
           status: 'ok',
-          mem: mem.trim() || 'N/A',
-          zram: zram.trim() || 'Disabled',
-          temp: temp.trim() || 'N/A',
-          service: service.trim() ? 'Running (PID: ' + service.trim() + ')' : 'Stopped',
-          users: users.trim() || '0:Owner',
-          lod: lod.trim() || 'Disabled',
-          thermal: thermal.trim() || 'Stock',
-          vm: vm.trim() || 'Balance (60)',
-          doze: doze.trim() || 'Disabled'
+          mem: (mem || '').trim() || 'N/A',
+          zram: (zram || '').trim() || 'Disabled',
+          temp: (temp || '').trim() || 'N/A',
+          kernel: (kernel || '').trim() || 'Unknown',
+          device: (dev || '').replace(/\s+/g, ' ').trim() || 'Android Device',
+          android: r ? `Android ${r}${s ? ' (SDK ' + s + ')' : ''}` : 'Android N/A',
+          arch: (abi || '').trim() || 'arm64',
+          mod_ver: `${(modVer || '').trim() || 'v1.7'} (build ${(modVc || '').trim() || '170'})`,
+          users: (users || '').trim() || '0:Owner',
+          service: svc,
+          pid,
+          lod: (lod || '').trim() || 'Disabled',
+          thermal: (thermal || '').trim() || 'Stock',
+          vm: (vm || '').trim() || 'Balance (60)',
+          doze: (doze || '').trim() || 'Disabled'
         };
       }
-      if (action === 'thermal_status') {
-        const out = await runShell("/system/bin/darknius-thermal status-json 2>/dev/null");
+      if (action === 'lod_status') {
+        const out = await runShell('/system/bin/darknius-lod status-json 2>/dev/null');
         try {
-          return JSON.parse(out.trim());
-        } catch (e) {
+          return JSON.parse((out || '').trim());
+        } catch (_) {
+          return { status: 'ok', enabled: '0', level: '4', target: 'all', apps: '' };
+        }
+      }
+      if (action === 'lod_toggle') {
+        const tgt = sanitizeArg(params.target || 'all');
+        const lvl = sanitizeArg(params.level || '4');
+        const cmd = (params.mode === 'disable' || params.mode === 'off')
+          ? `/system/bin/darknius-lod disable "${tgt}"`
+          : `/system/bin/darknius-lod enable "${tgt}" "${lvl}"`;
+        const out = await runShell(cmd);
+        const st = await runShell('/system/bin/darknius-lod status-badge 2>/dev/null');
+        return { status: 'ok', output: stripAnsi(out).trim(), lod_status: (st || '').trim() || 'Disabled' };
+      }
+      if (action === 'thermal_status') {
+        const out = await runShell('/system/bin/darknius-thermal status-json 2>/dev/null');
+        try {
+          return JSON.parse((out || '').trim());
+        } catch (_) {
           return { status: 'error', message: 'Failed to parse thermal status' };
         }
       }
       if (action === 'thermal_toggle') {
-        const mode = sanitizeArg(params.mode || 'enable');
-        const out = await runShell(`/system/bin/darknius-thermal "${mode}"`);
-        return { status: 'ok', output: stripAnsi(out).trim() };
+        const out = await runShell(`/system/bin/darknius-thermal "${sanitizeArg(params.mode || 'enable')}"`);
+        const st = await runShell('/system/bin/darknius-thermal status-badge 2>/dev/null');
+        return { status: 'ok', output: stripAnsi(out).trim(), thermal_status: (st || '').trim() || 'Stock' };
       }
       if (action === 'thermal_set') {
-        const key = sanitizeArg(params.key);
-        const val = sanitizeArg(params.val);
-        const out = await runShell(`/system/bin/darknius-thermal set "${key}" "${val}"`);
-        return { status: 'ok', output: stripAnsi(out).trim() };
+        const out = await runShell(`/system/bin/darknius-thermal set "${sanitizeArg(params.key)}" "${sanitizeArg(params.val)}"`);
+        const st = await runShell('/system/bin/darknius-thermal status-badge 2>/dev/null');
+        return { status: 'ok', output: stripAnsi(out).trim(), thermal_status: (st || '').trim() || 'Stock' };
       }
       if (action === 'thermal_app') {
         const op = sanitizeArg(params.op);
@@ -222,889 +250,1680 @@
         const out = await runShell(cmd);
         return { status: 'ok', output: stripAnsi(out).trim() };
       }
-      if (action === 'lod_toggle') {
-        const cmd = params.mode === 'enable'
-          ? `/system/bin/darknius-lod enable "${sanitizeArg(params.target || 'all')}"`
-          : `/system/bin/darknius-lod disable`;
-        const out = await runShell(cmd);
+      if (action === 'flush') {
+        const out = await runShell(`/system/bin/raff-flush "${sanitizeArg(params.mode || 'safe')}"`);
+        return { status: 'ok', output: stripAnsi(out).trim() };
+      }
+      if (action === 'clean') {
+        const out = await runShell('/system/bin/cleaner');
+        return { status: 'ok', output: stripAnsi(out).trim() };
+      }
+      if (action === 'service_toggle') {
+        const out = await runShell(`/data/adb/darkniusx/cleaner/cleaner.service "${sanitizeArg(params.mode || 'start')}"`);
         return { status: 'ok', output: stripAnsi(out).trim() };
       }
       if (action === 'fstrim') {
-        const out = await runShell(`/system/bin/darknius-fstrim`);
+        const out = await runShell('/system/bin/darknius-fstrim');
         return { status: 'ok', output: stripAnsi(out).trim() };
       }
       if (action === 'vm_set') {
         const out = await runShell(`/system/bin/darknius-vm "${sanitizeArg(params.profile || 'balance')}"`);
-        return { status: 'ok', output: stripAnsi(out).trim() };
+        const st = await runShell('/system/bin/darknius-vm status-badge 2>/dev/null');
+        return { status: 'ok', output: stripAnsi(out).trim(), vm_status: (st || '').trim() || 'Balance (60)' };
       }
       if (action === 'doze_toggle') {
-        const cmd = params.mode === 'start'
-          ? `/system/bin/darknius-doze start`
-          : `/system/bin/darknius-doze stop`;
-        const out = await runShell(cmd);
-        return { status: 'ok', output: stripAnsi(out).trim() };
+        const mode = params.mode === 'start' ? 'start' : 'stop';
+        const out = await runShell(`/system/bin/darknius-doze "${mode}"`);
+        const st = await runShell('/system/bin/darknius-doze status-badge 2>/dev/null');
+        return { status: 'ok', output: stripAnsi(out).trim(), doze_status: (st || '').trim() || 'Disabled' };
       }
       if (action === 'whitelist_get') {
-        const out = await runShell("cat /data/adb/darkniusx/config/whitelist.list 2>/dev/null | grep -v '^[[:space:]]*#' | grep -v '^[[:space:]]*$' | tr '\\n' ',' | sed 's/,$//'");
-        return { status: 'ok', whitelist: out.trim() };
+        const wl = await runShell("cat /data/adb/darkniusx/config/whitelist.list 2>/dev/null | grep -v '^[[:space:]]*#' | grep -v '^[[:space:]]*$' | tr '\\n' ',' | sed 's/,$//'");
+        return { status: 'ok', whitelist: (wl || '').trim() };
       }
       if (action === 'whitelist_add') {
         const pkg = sanitizeArg(params.pkg).trim();
         await runShell(`mkdir -p /data/adb/darkniusx/config; if [ -n "${pkg}" ] && ! grep -qxF "${pkg}" /data/adb/darkniusx/config/whitelist.list 2>/dev/null; then echo "${pkg}" >> /data/adb/darkniusx/config/whitelist.list; fi`);
-        return { status: 'ok', output: `Whitelisted ${pkg}` };
+        const wl = await runShell("cat /data/adb/darkniusx/config/whitelist.list 2>/dev/null | grep -v '^[[:space:]]*#' | grep -v '^[[:space:]]*$' | tr '\\n' ',' | sed 's/,$//'");
+        return { status: 'ok', whitelist: (wl || '').trim(), output: `Added to whitelist: ${pkg}` };
       }
       if (action === 'whitelist_remove') {
         const pkg = sanitizeArg(params.pkg).trim();
         await runShell(`sed -i "\\|^${pkg}$|d" /data/adb/darkniusx/config/whitelist.list 2>/dev/null`);
-        return { status: 'ok', output: `Removed ${pkg} from whitelist` };
+        const wl = await runShell("cat /data/adb/darkniusx/config/whitelist.list 2>/dev/null | grep -v '^[[:space:]]*#' | grep -v '^[[:space:]]*$' | tr '\\n' ',' | sed 's/,$//'");
+        return { status: 'ok', whitelist: (wl || '').trim(), output: `Removed from whitelist: ${pkg}` };
       }
       if (action === 'cleaner_config_get') {
-        const limit = await runShell("cat /data/adb/darkniusx/config/cache_limit_kb 2>/dev/null || echo 1024000");
+        const limit = await runShell('cat /data/adb/darkniusx/config/cache_limit_kb 2>/dev/null || echo 1024000');
         const cron = await runShell("cat /data/adb/darkniusx/config/cron_schedule 2>/dev/null || echo '0 */6 * * *'");
-        return { status: 'ok', limit: limit.trim() || '1024000', cron: cron.trim() || '0 */6 * * *' };
+        return { status: 'ok', limit: (limit || '').trim() || '1024000', cron: (cron || '').trim() || '0 */6 * * *' };
       }
       if (action === 'cleaner_config_set') {
         const limit = sanitizeArg(params.limit || '1024000');
         const interval = sanitizeArg(params.interval || '0 */6 * * *');
         await runShell(`mkdir -p /data/adb/darkniusx/config; echo "${limit}" > /data/adb/darkniusx/config/cache_limit_kb; echo "${interval}" > /data/adb/darkniusx/config/cron_schedule; /data/adb/darkniusx/cleaner/cleaner.service start >/dev/null 2>&1 &`);
-        return { status: 'ok', output: `Scheduler updated (Limit: ${limit} KB, Cron: ${interval})` };
-      }
-      if (action === 'flush') {
-        const out = await runShell(`/system/bin/darknius-flush ${sanitizeArg(params.mode || 'safe')}`);
-        return { status: 'ok', output: stripAnsi(out).trim() };
-      }
-      if (action === 'clean') {
-        const out = await runShell(`/system/bin/cleaner`);
-        return { status: 'ok', output: stripAnsi(out).trim() };
-      }
-      if (action === 'service_toggle') {
-        const out = await runShell(`/data/adb/darkniusx/cleaner/cleaner.service ${sanitizeArg(params.mode || 'start')}`);
-        return { status: 'ok', output: stripAnsi(out).trim() };
+        return { status: 'ok', output: 'Auto-cleaner configuration updated.' };
       }
       if (action === 'packages') {
         const u = (!params.user || params.user === 'all') ? '0' : sanitizeArg(params.user);
-        const sys = await runShell(`pm list packages -s --user ${u} 2>/dev/null | cut -d: -f2 | sort | tr '\n' ','`);
-        const usr = await runShell(`pm list packages -3 --user ${u} 2>/dev/null | cut -d: -f2 | sort | tr '\n' ','`);
-        const frz = await runShell(`pm list packages -d --user ${u} 2>/dev/null | cut -d: -f2 | sort | tr '\n' ','`);
-        const rem = await runShell(`cat /data/adb/darkniusx/config/debloated_apps.list 2>/dev/null | cut -d'|' -f1 | tr '\n' ','`);
+        const [sys, usr, frz, rem] = await Promise.all([
+          runShell(`pm list packages -s --user ${u} 2>/dev/null | cut -d: -f2 | sort | tr '\n' ',' | sed 's/,$//'`),
+          runShell(`pm list packages -3 --user ${u} 2>/dev/null | cut -d: -f2 | sort | tr '\n' ',' | sed 's/,$//'`),
+          runShell(`pm list packages -d --user ${u} 2>/dev/null | cut -d: -f2 | sort | tr '\n' ',' | sed 's/,$//'`),
+          runShell("cat /data/adb/darkniusx/config/debloated_apps.list 2>/dev/null | cut -d'|' -f1 | tr '\\n' ',' | sed 's/,$//'")
+        ]);
         return {
           status: 'ok',
-          system: sys.trim(),
-          user: usr.trim(),
-          frozen: frz.trim(),
-          removed: rem.trim()
+          system: (sys || '').trim(),
+          user: (usr || '').trim(),
+          frozen: (frz || '').trim(),
+          removed: (rem || '').trim()
         };
       }
       if (action === 'freeze' || action === 'unfreeze') {
-        const out = await runShell(`/system/bin/darknius-freeze ${action} "${sanitizeArg(params.pkg)}" --user "${sanitizeArg(params.user || 'all')}"`);
+        const out = await runShell(`/system/bin/raff-freeze ${action} "${sanitizeArg(params.pkg)}" --user "${sanitizeArg(params.user || 'all')}"`);
         return { status: 'ok', output: stripAnsi(out).trim() };
       }
       if (action === 'remove') {
         const flag = params.mode === 'systemless' ? '--systemless' : '';
-        const out = await runShell(`/system/bin/darknius-debloat remove "${sanitizeArg(params.pkg)}" --user "${sanitizeArg(params.user || 'all')}" ${flag}`);
+        const out = await runShell(`/system/bin/raff-debloat remove "${sanitizeArg(params.pkg)}" --user "${sanitizeArg(params.user || 'all')}" ${flag}`);
         return { status: 'ok', output: stripAnsi(out).trim() };
       }
       if (action === 'restore') {
-        const out = await runShell(`/system/bin/darknius-debloat restore "${sanitizeArg(params.pkg)}" --user "${sanitizeArg(params.user || 'all')}"`);
+        const out = await runShell(`/system/bin/raff-debloat restore "${sanitizeArg(params.pkg)}" --user "${sanitizeArg(params.user || 'all')}"`);
         return { status: 'ok', output: stripAnsi(out).trim() };
       }
       if (action === 'logs') {
-        const c = await runShell(`cat /data/adb/darkniusx/run/cleaner.log 2>/dev/null | tail -n 30`);
-        const f = await runShell(`cat /data/adb/darkniusx/run/flush.log /data/adb/darkniusx/run/fstrim.log /data/adb/darkniusx/run/thermal.log 2>/dev/null | tail -n 35`);
-        const d = await runShell(`cat /data/adb/darkniusx/run/debloat.log /data/adb/darkniusx/run/freeze.log 2>/dev/null | tail -n 30`);
+        const [c, f, d] = await Promise.all([
+          runShell('cat /data/adb/darkniusx/run/cleaner.log 2>/dev/null | tail -n 30'),
+          runShell('cat /data/adb/darkniusx/run/flush.log /data/adb/darkniusx/run/fstrim.log /data/adb/darkniusx/run/thermal.log 2>/dev/null | tail -n 35'),
+          runShell('cat /data/adb/darkniusx/run/debloat.log /data/adb/darkniusx/run/freeze.log 2>/dev/null | tail -n 30')
+        ]);
         return { status: 'ok', cleaner_log: stripAnsi(c), flush_log: stripAnsi(f), apk_log: stripAnsi(d) };
       }
       if (action === 'clear_logs') {
-        await runShell(`> /data/adb/darkniusx/run/cleaner.log; > /data/adb/darkniusx/run/flush.log; > /data/adb/darkniusx/run/fstrim.log; > /data/adb/darkniusx/run/thermal.log; > /data/adb/darkniusx/run/debloat.log; > /data/adb/darkniusx/run/freeze.log; > /data/adb/darkniusx/run/doze.log 2>/dev/null`);
+        await runShell('> /data/adb/darkniusx/run/cleaner.log; > /data/adb/darkniusx/run/flush.log; > /data/adb/darkniusx/run/fstrim.log; > /data/adb/darkniusx/run/thermal.log; > /data/adb/darkniusx/run/debloat.log; > /data/adb/darkniusx/run/freeze.log; > /data/adb/darkniusx/run/doze.log 2>/dev/null');
         return { status: 'ok', output: 'All module logs cleared.' };
       }
-    } else {
-      const qs = new URLSearchParams({ action, ...params }).toString();
-      try {
-        const res = await fetch(`/cgi-bin/api.sh?${qs}`);
-        return await res.json();
-      } catch (e) {
-        return {
-          status: 'error',
-          output: 'Failed to reach CGI server. Run "su -c darknius-webui" or open via KernelSU/APatch/MMRL WebUI.'
-        };
-      }
+    }
+
+    const qs = new URLSearchParams({ action, ...params }).toString();
+    try {
+      const res = await fetch(`/cgi-bin/api.sh?${qs}`, { cache: 'no-store' });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const text = await res.text();
+      return JSON.parse(text);
+    } catch (_) {
+      return {
+        status: 'error',
+        offline: true,
+        output: 'Root/CGI bridge unavailable. Run "su -c darknius-webui" or open inside KernelSU/APatch/MMRL WebUI.'
+      };
     }
   }
 
+  /* Personalization state and theme sync */
+  function loadPersonalization() {
+    try {
+      const raw = localStorage.getItem(PERS_STORAGE_KEY);
+      if (raw) return { ...PERS_DEFAULTS, ...JSON.parse(raw) };
+    } catch (_) {}
+    return { ...PERS_DEFAULTS };
+  }
+
+  function savePersonalization() {
+    try {
+      localStorage.setItem(PERS_STORAGE_KEY, JSON.stringify(pers));
+    } catch (_) {}
+  }
+
+  function syncPersonalizationDOM() {
+    const root = document.documentElement;
+    root.setAttribute('data-theme', pers.theme);
+    root.setAttribute('data-engine', pers.engine);
+    root.setAttribute('data-seed', pers.seed);
+    root.setAttribute('data-roundness', pers.roundness);
+    root.setAttribute('data-nav-labels', pers.navLabels);
+    if (pers.frosted) root.setAttribute('data-frosted', '1');
+    else root.removeAttribute('data-frosted');
+    if (pers.navVibrant) root.setAttribute('data-nav-vibrant', '1');
+    else root.removeAttribute('data-nav-vibrant');
+    if (pers.scrollAnim === false) root.setAttribute('data-motion', '0');
+    else root.removeAttribute('data-motion');
+
+    root.style.setProperty('--accent-intensity', pers.accentIntensity + '%');
+    root.style.setProperty('--text-scale', (pers.textScale / 100).toFixed(2));
+    root.style.setProperty('--nav-radius', pers.navCorners + 'px');
+    root.style.setProperty('--nav-scale', (pers.navSize / 100).toFixed(2));
+    root.style.setProperty('--banner-gradient', (pers.gradientOpacity / 100).toFixed(2));
+
+    const metaTheme = document.querySelector('meta[name="theme-color"]');
+    if (metaTheme) {
+      metaTheme.setAttribute('content', pers.theme === 'light' ? '#f3f3f6' : pers.theme === 'amoled' ? '#000000' : '#0a0a0b');
+    }
+
+    const imgSrc = pers.bannerCustomDataUrl || 'banner.png';
+    ['home-banner-img', 'settings-banner-img', 'pers-preview-img'].forEach((id) => {
+      const img = $(id);
+      if (img && img.getAttribute('src') !== imgSrc) img.src = imgSrc;
+    });
+
+    const hero = $('home-hero-banner');
+    if (hero) hero.classList.toggle('no-banner', !pers.bannerEnabled);
+
+    // Sync controls inside Personalization screen
+    document.querySelectorAll('#pers-engine-seg .seg-opt').forEach((b) => {
+      b.classList.toggle('active', b.dataset.engine === pers.engine);
+    });
+    document.querySelectorAll('#pers-seed-grid .swatch-card').forEach((b) => {
+      b.classList.toggle('active', b.dataset.seed === pers.seed);
+    });
+    document.querySelectorAll('#pers-theme-modes .mode-opt').forEach((b) => {
+      b.classList.toggle('active', b.dataset.theme === pers.theme);
+    });
+    document.querySelectorAll('#pers-roundness .seg-opt').forEach((b) => {
+      b.classList.toggle('active', b.dataset.roundness === pers.roundness);
+    });
+    document.querySelectorAll('#pers-nav-labels .seg-opt').forEach((b) => {
+      b.classList.toggle('active', b.dataset.labels === pers.navLabels);
+    });
+
+    const accR = $('pers-accent-intensity');
+    if (accR) accR.value = pers.accentIntensity;
+    if ($('pers-accent-val')) $('pers-accent-val').textContent = `${pers.accentIntensity}%`;
+
+    const txtR = $('pers-text-size');
+    if (txtR) txtR.value = pers.textScale;
+    if ($('pers-text-val')) $('pers-text-val').textContent = `${pers.textScale}%`;
+
+    const crR = $('pers-nav-corners');
+    if (crR) crR.value = pers.navCorners;
+    if ($('pers-nav-corners-val')) $('pers-nav-corners-val').textContent = pers.navCorners === 32 ? 'Default' : `${pers.navCorners}px`;
+
+    const szR = $('pers-nav-size');
+    if (szR) szR.value = pers.navSize;
+    if ($('pers-nav-size-val')) $('pers-nav-size-val').textContent = `${pers.navSize}%`;
+
+    const grR = $('pers-gradient-opacity');
+    if (grR) grR.value = pers.gradientOpacity;
+    if ($('pers-grad-val')) $('pers-grad-val').textContent = `${pers.gradientOpacity}%`;
+
+    if ($('sw-pers-vibrant')) $('sw-pers-vibrant').checked = !!pers.navVibrant;
+    if ($('sw-pers-banner')) $('sw-pers-banner').checked = !!pers.bannerEnabled;
+    if ($('sw-pers-frosted')) $('sw-pers-frosted').checked = !!pers.frosted;
+    if ($('sw-pers-motion')) $('sw-pers-motion').checked = pers.scrollAnim !== false;
+  }
+
+  /* Modal dialogs */
+  function openModal({ title, html, actions = [] }) {
+    const backdrop = $('app-modal-backdrop');
+    if (!backdrop) return;
+    state.lastFocusEl = document.activeElement;
+    $('modal-title').textContent = title;
+    $('modal-body').innerHTML = html;
+
+    const actWrap = $('modal-actions');
+    actWrap.innerHTML = '';
+    actions.forEach((act) => {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = `pill-btn compact ${act.variant || 'secondary'}`;
+      btn.textContent = act.label;
+      btn.addEventListener('click', () => {
+        if (act.onClick) act.onClick(closeModal);
+        else closeModal();
+      });
+      actWrap.appendChild(btn);
+    });
+
+    backdrop.hidden = false;
+    const closeBtn = $('btn-modal-close');
+    if (closeBtn) closeBtn.focus();
+  }
+
+  function closeModal() {
+    const backdrop = $('app-modal-backdrop');
+    if (!backdrop || backdrop.hidden) return;
+    backdrop.hidden = true;
+    $('modal-body').innerHTML = '';
+    $('modal-actions').innerHTML = '';
+    if (state.lastFocusEl && typeof state.lastFocusEl.focus === 'function') {
+      state.lastFocusEl.focus();
+    }
+    state.lastFocusEl = null;
+  }
+
+  /* View and sub-page routing */
+  const ROOT_TABS = ['home', 'apps', 'tweaks', 'settings'];
+  const SUB_IDS = ['sub-appsettings', 'sub-kernel', 'sub-thermal', 'sub-personalization', 'sub-about', 'sub-logs'];
+
+  function hideAllViews() {
+    ROOT_TABS.forEach((t) => {
+      const el = $(`tab-${t}`);
+      if (el) el.hidden = true;
+    });
+    SUB_IDS.forEach((id) => {
+      const el = $(id);
+      if (el) el.hidden = true;
+    });
+  }
+
+  function switchTab(tabId) {
+    if (!ROOT_TABS.includes(tabId)) return;
+    state.currentTab = tabId;
+    state.subStack = [];
+    hideAllViews();
+
+    const target = $(`tab-${tabId}`);
+    if (target) target.hidden = false;
+
+    const nav = $('bottom-nav');
+    if (nav) nav.hidden = false;
+    document.querySelectorAll('#bottom-nav .nav-pill').forEach((p) => {
+      const active = p.dataset.tab === tabId;
+      p.classList.toggle('active', active);
+      p.setAttribute('aria-selected', active ? 'true' : 'false');
+    });
+
+    window.scrollTo({ top: 0, behavior: 'auto' });
+
+    if (tabId === 'apps' && !state.pkgLoaded && !state.pkgLoading) {
+      loadPackages();
+    }
+  }
+
+  function openSubpage(subId) {
+    if (!SUB_IDS.includes(subId)) return;
+    if (state.subStack[state.subStack.length - 1] !== subId) {
+      state.subStack.push(subId);
+    }
+    hideAllViews();
+    const el = $(subId);
+    if (el) el.hidden = false;
+    const nav = $('bottom-nav');
+    if (nav) nav.hidden = true;
+
+    window.scrollTo({ top: 0, behavior: 'auto' });
+
+    if (subId === 'sub-logs') loadLogs();
+    if (subId === 'sub-thermal') loadThermalStatus();
+    if (subId === 'sub-kernel') {
+      loadCleanerConfig();
+      refreshVmSelection();
+    }
+    if (subId === 'sub-personalization') syncPersonalizationDOM();
+  }
+
+  function closeSubpage() {
+    state.subStack.pop();
+    if (state.subStack.length > 0) {
+      const prev = state.subStack[state.subStack.length - 1];
+      hideAllViews();
+      const el = $(prev);
+      if (el) el.hidden = false;
+      $('bottom-nav').hidden = true;
+    } else {
+      switchTab(state.currentTab);
+    }
+  }
+
+  /* Package safety and display labels */
   function getPackageSafety(pkg, isSystem) {
-    if (!isSystem) return { level: 'safety-safe', label: 'Safe' };
+    if (!isSystem) return { level: 'safe', label: 'Safe' };
 
     const criticals = [
-      'android',
-      'com.android.systemui',
-      'com.android.settings',
-      'com.android.phone',
-      'com.android.server.telecom',
-      'com.google.android.packageinstaller',
-      'com.android.packageinstaller',
-      'com.android.permissioncontroller',
-      'com.google.android.permissioncontroller',
-      'com.android.keyguard',
-      'com.android.providers.telephony',
-      'com.android.providers.settings'
+      'android', 'com.android.systemui', 'com.android.settings', 'com.android.phone',
+      'com.android.server.telecom', 'com.google.android.packageinstaller',
+      'com.android.packageinstaller', 'com.android.permissioncontroller',
+      'com.google.android.permissioncontroller', 'com.android.keyguard',
+      'com.android.providers.telephony', 'com.android.providers.settings'
     ];
-    if (criticals.includes(pkg)) {
-      return { level: 'safety-critical', label: 'Critical' };
-    }
+    if (criticals.includes(pkg)) return { level: 'critical', label: 'Critical' };
 
     const cautions = [
-      'com.google.android.gms',
-      'com.android.vending',
-      'com.google.android.inputmethod.latin',
-      'com.android.inputmethod.latin',
-      'com.android.dialer',
-      'com.google.android.dialer',
-      'com.android.contacts',
-      'com.google.android.contacts',
-      'com.android.calculator',
-      'com.android.providers.media',
-      'com.android.providers.downloads',
-      'com.google.android.webview'
+      'com.google.android.gms', 'com.android.vending', 'com.google.android.inputmethod.latin',
+      'com.android.inputmethod.latin', 'com.android.dialer', 'com.google.android.dialer',
+      'com.android.contacts', 'com.google.android.contacts', 'com.android.calculator',
+      'com.android.providers.media', 'com.android.providers.downloads', 'com.google.android.webview'
     ];
-    if (cautions.includes(pkg)) {
-      return { level: 'safety-caution', label: 'Caution' };
-    }
+    if (cautions.includes(pkg)) return { level: 'caution', label: 'Caution' };
 
-    const bloatPatterns = /facebook|instagram|tiktok|netflix|spotify|amazon|analytics|telemetry|feedback|gamecenter|browser|weather|music|video|bloat|retail|lens|youtube|chrome|gmail|maps|docs|drive/i;
-    if (bloatPatterns.test(pkg)) {
-      return { level: 'safety-safe', label: 'Safe' };
-    }
+    const bloatRegex = /facebook|instagram|tiktok|netflix|spotify|amazon|analytics|telemetry|feedback|gamecenter|browser|weather|music|video|bloat|retail|lens|youtube|chrome|gmail|maps|docs|drive/i;
+    if (bloatRegex.test(pkg)) return { level: 'safe', label: 'Safe' };
 
-    return { level: 'safety-caution', label: 'Caution' };
+    return { level: 'caution', label: 'Caution' };
   }
 
-  document.querySelectorAll('.nav-item').forEach((btn) => {
-    btn.addEventListener('click', () => {
-      document.querySelectorAll('.nav-item').forEach((b) => b.classList.remove('active'));
-      document.querySelectorAll('.tab-panel').forEach((p) => p.classList.remove('active'));
-      btn.classList.add('active');
-      const tabId = btn.dataset.tab;
-      document.getElementById('tab-' + tabId).classList.add('active');
+  function formatAppName(pkg) {
+    const aliases = {
+      'com.mobile.legends': 'Mobile Legends',
+      'com.dts.freefireth': 'Free Fire',
+      'com.dts.freefiremax': 'Free Fire MAX',
+      'com.tencent.ig': 'PUBG Mobile',
+      'com.pubg.imobile': 'BGMI',
+      'com.activision.callofduty.shooter': 'Call of Duty Mobile',
+      'com.garena.game.codm': 'Call of Duty (Garena)',
+      'com.miHoYo.GenshinImpact': 'Genshin Impact',
+      'com.HoYoverse.hkrpgoversea': 'Honkai: Star Rail',
+      'com.google.android.gms': 'Google Play Services',
+      'com.android.vending': 'Google Play Store',
+      'com.android.systemui': 'System UI'
+    };
+    if (aliases[pkg]) return aliases[pkg];
+    const parts = String(pkg || '').split('.').filter(Boolean);
+    const raw = parts[parts.length - 1] || pkg;
+    return raw
+      .replace(/[_-]+/g, ' ')
+      .replace(/([a-z])([A-Z])/g, '$1 $2')
+      .replace(/\b\w/g, (c) => c.toUpperCase());
+  }
 
-      requestAnimationFrame(refreshAllMarquees);
+  function appInitials(name) {
+    const words = String(name || 'AP').split(/\s+/).filter(Boolean);
+    if (words.length >= 2) return (words[0][0] + words[1][0]).toUpperCase();
+    return words[0].slice(0, 2).toUpperCase();
+  }
 
-      if ((tabId === 'freeze' || tabId === 'debloat') && pkgState.system.length === 0 && pkgState.user.length === 0) {
-        loadPackages();
-      } else if (tabId === 'logs') {
-        loadLogs();
+  /* Telemetry and module loaders */
+  function populateUserSelector(usersStr) {
+    const sel = $('apps-user-select');
+    if (!sel) return;
+    const entries = String(usersStr || '0:Owner').split(',').filter(Boolean);
+    const current = sel.value || state.selectedUser || 'all';
+
+    sel.innerHTML = `<option value="all">User: All (${entries.map((e) => e.split(':')[0]).join(', ')})</option>`;
+    entries.forEach((item) => {
+      const [id, name] = item.split(':');
+      if (id) {
+        const opt = document.createElement('option');
+        opt.value = id;
+        opt.textContent = `User ${id} (${name || 'Profile'})`;
+        sel.appendChild(opt);
       }
     });
-  });
+    if (!entries.some((e) => e.startsWith('10:'))) {
+      const opt10 = document.createElement('option');
+      opt10.value = '10';
+      opt10.textContent = 'User 10 (Work)';
+      sel.appendChild(opt10);
+    }
+    sel.value = [...sel.options].some((o) => o.value === current) ? current : 'all';
+    state.selectedUser = sel.value;
+  }
 
-  document.querySelectorAll('.term-clear-btn').forEach((btn) => {
-    btn.addEventListener('click', () => {
-      const target = document.getElementById(btn.dataset.target);
-      if (target) target.textContent = `[${nowTime()}] Console cleared.`;
+  function refreshVmSelection() {
+    const vmText = (state.stats && state.stats.vm) || 'Balance (60)';
+    const lower = vmText.toLowerCase();
+    let activeMode = 'balance';
+    if (lower.includes('gaming')) activeMode = 'gaming';
+    else if (lower.includes('multi')) activeMode = 'multitasking';
+
+    document.querySelectorAll('.vm-preset-card').forEach((card) => {
+      card.classList.toggle('selected', card.dataset.mode === activeMode);
     });
-  });
+    if ($('home-vm-label')) $('home-vm-label').textContent = vmText;
+    if ($('tweaks-vm-sub')) $('tweaks-vm-sub').textContent = `${vmText} · Fstrim & Cleaner schedule`;
+  }
 
-  function populateUserDropdowns(usersStr) {
-    const entries = usersStr.split(',').filter(Boolean);
-    ['freeze-user-select', 'debloat-user-select'].forEach((selId) => {
-      const sel = document.getElementById(selId);
-      const current = sel.value || 'all';
-      sel.innerHTML = `<option value="all">Target: All Users (${entries.map((e) => e.split(':')[0]).join(', ')})</option>`;
-      entries.forEach((item) => {
-        const [id, name] = item.split(':');
-        if (id) {
-          const opt = document.createElement('option');
-          opt.value = id;
-          opt.textContent = `Target: User ${id} (${name || 'Profile'})`;
-          sel.appendChild(opt);
+  function refreshLodUI(syncTarget = true) {
+    const badge = state.lod.badge || 'Disabled';
+    if ($('stat-lod-badge')) {
+      $('stat-lod-badge').textContent = badge;
+      $('stat-lod-badge').className = 'tonal-pill' + (state.lod.enabled ? ' ok' : '');
+    }
+
+    const sel = $('tweaks-lod-target');
+    const customInp = $('tweaks-lod-custom');
+    if (sel && syncTarget) {
+      const curTarget = state.lod.target || 'all';
+      if (curTarget !== 'all' && ![...sel.options].some((o) => o.value === curTarget)) {
+        sel.value = 'custom';
+        if (customInp) {
+          customInp.hidden = false;
+          customInp.value = curTarget;
         }
-      });
-      if (!entries.some((e) => e.startsWith('10:'))) {
-        const opt10 = document.createElement('option');
-        opt10.value = '10';
-        opt10.textContent = 'Target: User 10 (Work / Clone)';
-        sel.appendChild(opt10);
+      } else {
+        sel.value = curTarget;
+        if (customInp) customInp.hidden = sel.value !== 'custom';
       }
-      sel.value = current;
-      syncSelectOverlay(sel);
+    } else if (sel && customInp) {
+      customInp.hidden = sel.value !== 'custom';
+    }
+
+    const selectedTarget = sel && sel.value === 'custom'
+      ? (customInp ? customInp.value.trim() : '')
+      : (sel ? sel.value : 'all');
+
+    let activeLevel = '0';
+    if (selectedTarget && selectedTarget !== 'all' && state.lod.appLevels[selectedTarget]) {
+      activeLevel = state.lod.appLevels[selectedTarget];
+    } else if (state.lod.enabled && (!selectedTarget || selectedTarget === state.lod.target)) {
+      activeLevel = String(state.lod.level || '4');
+    }
+
+    document.querySelectorAll('#tweaks-lod-levels .seg-opt').forEach((b) => {
+      b.classList.toggle('active', b.dataset.level === activeLevel);
     });
   }
 
   async function loadStats() {
-    document.getElementById('bridge-mode').textContent = hasKsuBridge() ? 'Native Root Bridge' : 'HTTP CGI Bridge';
+    const ksu = hasKsuBridge();
+    const bridgeLabel = ksu ? 'Root Bridge' : 'CGI Bridge';
+    if ($('home-bridge-chip')) $('home-bridge-chip').textContent = bridgeLabel;
+
     const data = await apiCall('stats');
     if (data && data.status === 'ok') {
-      document.getElementById('stat-ram').textContent = data.mem || 'N/A';
-      document.getElementById('stat-zram').textContent = data.zram || 'Disabled';
-      document.getElementById('stat-temp').textContent = data.temp || 'N/A';
-      document.getElementById('stat-service').textContent = data.service || 'Stopped';
-      document.getElementById('stat-users').textContent = data.users ? data.users.replace(/,/g, ', ') : '0:Owner';
+      state.bridgeReady = true;
+      state.stats = data;
 
-      const lodEl = document.getElementById('stat-lod');
-      if (lodEl) lodEl.textContent = data.lod || 'Disabled';
+      const isStopped = String(data.service || '').toLowerCase().includes('stop');
+      if ($('home-status-dot')) {
+        $('home-status-dot').className = 'status-dot ' + (isStopped ? '' : 'ok');
+      }
+      if ($('home-service-state')) {
+        $('home-service-state').textContent = isStopped ? 'Standby' : 'Running';
+      }
+      if ($('home-pid-chip')) {
+        $('home-pid-chip').textContent = data.pid ? `PID: ${data.pid}` : 'PID: Idle';
+      }
 
-      const thermEl = document.getElementById('stat-thermal');
-      if (thermEl) thermEl.textContent = data.thermal || 'Stock';
+      if ($('home-root-visual')) $('home-root-visual').className = 'quick-tile-visual active-green';
+      if ($('home-root-label')) {
+        $('home-root-label').textContent = 'Granted';
+        $('home-root-label').className = 'quick-tile-sub ok';
+      }
 
-      const vmEl = document.getElementById('stat-vm');
-      if (vmEl) vmEl.textContent = data.vm || 'Balance (60)';
+      if ($('info-kernel')) $('info-kernel').textContent = data.kernel || 'Unknown';
+      if ($('info-device')) $('info-device').textContent = data.device || 'Android Device';
+      if ($('info-android')) $('info-android').textContent = data.android || 'Android N/A';
+      if ($('info-modver')) $('info-modver').textContent = data.mod_ver || 'v1.7 (build 170)';
+      if ($('info-mem')) $('info-mem').textContent = `RAM ${data.mem || 'N/A'} · ZRAM ${data.zram || 'Disabled'}`;
+      if ($('info-profiles')) $('info-profiles').textContent = `${data.arch || 'arm64'} · ${data.users || '0:Owner'}`;
 
-      const dozeEl = document.getElementById('stat-doze');
-      if (dozeEl) dozeEl.textContent = data.doze || 'Disabled';
+      if ($('settings-ver-badge')) $('settings-ver-badge').textContent = data.mod_ver || 'v1.7 (170)';
+      if ($('settings-bridge-val')) $('settings-bridge-val').textContent = `Raffxzr · ${bridgeLabel} Active`;
+      if ($('settings-users-val')) $('settings-users-val').textContent = (data.users || '0:Owner').replace(/,/g, ', ');
+      if ($('about-version')) $('about-version').textContent = `Version ${data.mod_ver || 'v1.7 (build 170)'}`;
 
-      populateUserDropdowns(data.users || '0:Owner');
-      requestAnimationFrame(refreshAllMarquees);
-    }
-  }
+      // Thermal & Doze switches on Tweaks tab
+      const thermText = data.thermal || 'Stock';
+      const thermOn = /killed|auto|active|spoof/i.test(thermText) && !/stock/i.test(thermText);
+      if ($('sw-tweaks-thermal')) $('sw-tweaks-thermal').checked = thermOn;
+      if ($('tweaks-thermal-status')) $('tweaks-thermal-status').textContent = `Status: ${thermText}`;
 
-  function populatePolicySelect(selId, policies, selected) {
-    const sel = document.getElementById(selId);
-    if (!sel) return;
-    sel.innerHTML = '';
-    policies.forEach((p) => {
-      const opt = document.createElement('option');
-      opt.value = p;
-      opt.textContent = `Policy: ${p}`;
-      sel.appendChild(opt);
-    });
-    if (selected && policies.includes(selected)) {
-      sel.value = selected;
-    } else if (policies.length > 0) {
-      sel.value = policies[0];
-    }
-    syncSelectOverlay(sel);
-  }
+      const dozeText = data.doze || 'Disabled';
+      const dozeOn = /run|standby|active/i.test(dozeText) && !/disabl/i.test(dozeText);
+      if ($('sw-tweaks-doze')) $('sw-tweaks-doze').checked = dozeOn;
+      if ($('tweaks-doze-status')) $('tweaks-doze-status').textContent = `Daemon status: ${dozeText}`;
 
-  function populateThermalAppPicker() {
-    const picker = document.getElementById('therm-app-picker');
-    if (!picker) return;
-    const prev = picker.value;
-    picker.innerHTML = `<option value="">Select installed app...</option>`;
-    const apps = pkgState.user.filter((p) => !thermalState.apps.includes(p));
-    apps.forEach((p) => {
-      const opt = document.createElement('option');
-      opt.value = p;
-      opt.textContent = p;
-      picker.appendChild(opt);
-    });
-    if (prev && apps.includes(prev)) picker.value = prev;
-    syncSelectOverlay(picker);
-  }
+      if ($('kernel-cleaner-status')) $('kernel-cleaner-status').textContent = `Cron service: ${data.service || 'Stopped'}`;
+      if ($('sw-cleaner-daemon')) $('sw-cleaner-daemon').checked = (data.service || '').toLowerCase().includes('running');
 
-  function openThermalAppEditor(pkg) {
-    thermalState.editingPkg = pkg;
-    const editor = document.getElementById('therm-app-editor');
-    if (!editor) return;
-
-    const conf = thermalState.appConfigs[pkg] || {
-      agg: document.getElementById('therm-agg-switch').checked,
-      policy: document.getElementById('therm-policy-select').value || thermalState.availablePolicies[0],
-      zone: document.getElementById('therm-zone-select').value || 'spoof',
-      hal: document.getElementById('therm-hal-switch').checked
-    };
-
-    document.getElementById('therm-edit-pkg').textContent = pkg;
-    const zoneSel = document.getElementById('therm-edit-zone');
-    zoneSel.value = conf.zone || 'spoof';
-    syncSelectOverlay(zoneSel);
-
-    populatePolicySelect('therm-edit-policy', thermalState.availablePolicies, conf.policy);
-    document.getElementById('therm-edit-policy').parentElement.style.display = (conf.zone === 'kill') ? 'none' : '';
-
-    const aggChk = document.getElementById('therm-edit-agg');
-    const halRow = document.getElementById('therm-edit-hal-row');
-    const halChk = document.getElementById('therm-edit-hal');
-    aggChk.checked = !!conf.agg;
-    halChk.checked = !!conf.hal;
-    halRow.style.display = conf.agg ? 'flex' : 'none';
-
-    editor.style.display = 'flex';
-    renderThermalApps();
-    requestAnimationFrame(refreshAllMarquees);
-  }
-
-  function renderThermalApps() {
-    const container = document.getElementById('therm-app-chips');
-    if (!container) return;
-
-    if (thermalState.apps.length === 0) {
-      container.innerHTML = `<span style="font-size:0.78rem; color:var(--md-text-muted);">No target apps configured. Select one above.</span>`;
-      return;
-    }
-
-    container.innerHTML = '';
-    thermalState.apps.forEach((pkg) => {
-      const hasCustom = !!thermalState.appConfigs[pkg];
-      const chip = document.createElement('span');
-      chip.className = 'whitelist-chip clickable-chip' + (thermalState.editingPkg === pkg ? ' active-chip' : '');
-      chip.innerHTML = `<span>${pkg}${hasCustom ? ' *' : ''}</span>`;
-      chip.addEventListener('click', () => {
-        if (thermalState.editingPkg === pkg) {
-          thermalState.editingPkg = null;
-          document.getElementById('therm-app-editor').style.display = 'none';
-          renderThermalApps();
-        } else {
-          openThermalAppEditor(pkg);
+      populateUserSelector(data.users || '0:Owner');
+      refreshVmSelection();
+      if (data.lod) {
+        state.lod.badge = data.lod;
+        if ($('stat-lod-badge')) {
+          $('stat-lod-badge').textContent = data.lod;
+          $('stat-lod-badge').className = 'tonal-pill' + (data.lod === 'Disabled' ? '' : ' ok');
         }
+      }
+    } else {
+      state.bridgeReady = false;
+      if ($('home-status-dot')) $('home-status-dot').className = 'status-dot err';
+      if ($('home-service-state')) $('home-service-state').textContent = 'Bridge Offline';
+      if ($('home-pid-chip')) $('home-pid-chip').textContent = 'PID: --';
+      if ($('home-bridge-chip')) $('home-bridge-chip').textContent = ksu ? 'No Output' : 'Unbound';
+      if ($('home-root-visual')) $('home-root-visual').className = 'quick-tile-visual err';
+      if ($('home-root-label')) {
+        $('home-root-label').textContent = 'Unavailable';
+        $('home-root-label').className = 'quick-tile-sub err';
+      }
+      if ($('settings-bridge-val')) $('settings-bridge-val').textContent = 'Raffxzr · Bridge Offline';
+    }
+  }
+
+  async function loadLodStatus() {
+    const res = await apiCall('lod_status');
+    if (res && res.status === 'ok') {
+      state.lod.enabled = String(res.enabled) === '1';
+      state.lod.level = String(res.level || '4');
+      state.lod.target = (res.target && res.target !== 'null') ? res.target : 'all';
+      state.lod.appLevels = {};
+      String(res.apps || '').split(',').filter(Boolean).forEach((entry) => {
+        const [pkg, lvl] = entry.split(':');
+        if (pkg && lvl) state.lod.appLevels[pkg.trim()] = lvl.trim();
       });
-      container.appendChild(chip);
-    });
+      if (!state.lod.badge || state.lod.badge === 'Disabled') {
+        state.lod.badge = state.lod.enabled
+          ? (state.lod.target === 'all' ? `Global +${state.lod.level}` : `App +${state.lod.level}`)
+          : 'Disabled';
+      }
+      refreshLodUI();
+      if (state.activeAppPkg) renderAppSettingsSubpage();
+    }
   }
 
   async function loadThermalStatus() {
     const data = await apiCall('thermal_status');
     if (!data || data.status !== 'ok') return;
 
-    const badgeEl = document.getElementById('stat-thermal');
-    if (badgeEl && data.badge) badgeEl.textContent = data.badge;
+    state.thermal.enabled = String(data.enabled) === '1';
+    state.thermal.mode = data.mode === 'auto' ? 'auto' : 'static';
+    state.thermal.aggressive = String(data.aggressive) === '1';
+    state.thermal.disableHal = String(data.disable_hal) === '1';
+    state.thermal.disablePanic = String(data.disable_panic) === '1';
+    state.thermal.zoneMode = data.zone_mode === 'kill' ? 'kill' : 'spoof';
+    state.thermal.availablePolicies = (data.available_policies || 'stepwise userspace power_allocator').split(/\s+/).filter(Boolean);
+    state.thermal.policy = data.policy || state.thermal.availablePolicies[0];
+    state.thermal.fastChargeSupported = String(data.fast_charge_supported) === '1';
+    state.thermal.fastCharge = String(data.fast_charge) === '1';
+    state.thermal.badge = data.badge || (state.thermal.enabled ? 'Killed' : 'Stock');
 
-    const modeSel = document.getElementById('therm-mode-select');
-    const zoneSel = document.getElementById('therm-zone-select');
-    const aggSw = document.getElementById('therm-agg-switch');
-    const halSw = document.getElementById('therm-hal-switch');
-    const halRow = document.getElementById('therm-hal-row');
-    const panicSw = document.getElementById('therm-panic-switch');
-    const chargeSw = document.getElementById('therm-charge-switch');
-    const chargeRow = document.getElementById('therm-charge-row');
-    const appsSec = document.getElementById('therm-apps-section');
-    const polWrap = document.getElementById('therm-policy-wrap');
-
-    thermalState.availablePolicies = (data.available_policies || 'stepwise userspace power_allocator').split(/\s+/).filter(Boolean);
-
-    if (modeSel) {
-      modeSel.value = data.mode === 'auto' ? 'auto' : 'static';
-      syncSelectOverlay(modeSel);
-    }
-    if (zoneSel) {
-      zoneSel.value = data.zone_mode === 'kill' ? 'kill' : 'spoof';
-      syncSelectOverlay(zoneSel);
-    }
-    if (polWrap) {
-      polWrap.style.display = (data.zone_mode === 'kill') ? 'none' : '';
-    }
-    populatePolicySelect('therm-policy-select', thermalState.availablePolicies, data.policy);
-
-    const isAgg = data.aggressive === '1';
-    if (aggSw) aggSw.checked = isAgg;
-    if (halSw) halSw.checked = data.disable_hal === '1';
-    if (halRow) halRow.style.display = isAgg ? 'flex' : 'none';
-    if (panicSw) panicSw.checked = data.disable_panic === '1';
-
-    if (chargeRow) {
-      chargeRow.style.display = (data.fast_charge_supported === '1') ? 'flex' : 'none';
-    }
-    if (chargeSw) chargeSw.checked = data.fast_charge === '1';
-
-    thermalState.apps = (data.apps || '').split(',').map((s) => s.trim()).filter(Boolean);
-    thermalState.appConfigs = {};
+    state.thermal.apps = (data.apps || '').split(',').map((s) => s.trim()).filter(Boolean);
+    state.thermal.appConfigs = {};
     (data.app_configs || '').split(';').filter(Boolean).forEach((entry) => {
       const [p, agg, pol, zone, hal] = entry.split(':');
       if (p) {
-        thermalState.appConfigs[p] = {
+        state.thermal.appConfigs[p] = {
           agg: agg === '1',
-          policy: pol || thermalState.availablePolicies[0],
+          policy: pol || state.thermal.availablePolicies[0],
           zone: zone || 'spoof',
           hal: hal === '1'
         };
       }
     });
 
-    if (appsSec) {
-      appsSec.style.display = (data.mode === 'auto') ? 'flex' : 'none';
+    // Update Tweaks summary row
+    if ($('sw-tweaks-thermal')) $('sw-tweaks-thermal').checked = state.thermal.enabled || state.thermal.mode === 'auto';
+    if ($('tweaks-thermal-status')) $('tweaks-thermal-status').textContent = `Status: ${state.thermal.badge}`;
+    if ($('tweaks-thermal-meta')) {
+      const zoneLabel = state.thermal.zoneMode === 'kill' ? 'Kill Zones' : 'Spoof 30°C';
+      $('tweaks-thermal-meta').textContent = `Mode: ${state.thermal.mode === 'auto' ? 'Auto' : 'Static'} · Zone: ${zoneLabel} · Policy: ${state.thermal.policy}`;
     }
 
-    if (data.mode === 'auto' && pkgState.user.length === 0) {
-      loadPackages('0', true);
-    } else {
-      populateThermalAppPicker();
+    // Update Sub-thermal page
+    if ($('sub-thermal-badge')) $('sub-thermal-badge').textContent = state.thermal.badge;
+    if ($('therm-mode-select')) $('therm-mode-select').value = state.thermal.mode;
+    if ($('therm-zone-select')) $('therm-zone-select').value = state.thermal.zoneMode;
+
+    const polSel = $('therm-policy-select');
+    if (polSel) {
+      polSel.innerHTML = '';
+      state.thermal.availablePolicies.forEach((p) => {
+        const opt = document.createElement('option');
+        opt.value = p;
+        opt.textContent = p;
+        polSel.appendChild(opt);
+      });
+      polSel.value = state.thermal.policy;
     }
-    renderThermalApps();
+    if ($('therm-policy-row')) $('therm-policy-row').hidden = state.thermal.zoneMode === 'kill';
+    if ($('therm-agg-switch')) $('therm-agg-switch').checked = state.thermal.aggressive;
+    if ($('therm-hal-row')) $('therm-hal-row').hidden = !state.thermal.aggressive;
+    if ($('therm-hal-switch')) $('therm-hal-switch').checked = state.thermal.disableHal;
+    if ($('therm-panic-switch')) $('therm-panic-switch').checked = state.thermal.disablePanic;
+    if ($('therm-charge-row')) $('therm-charge-row').hidden = !state.thermal.fastChargeSupported;
+    if ($('therm-charge-switch')) $('therm-charge-switch').checked = state.thermal.fastCharge;
+
+    if ($('sub-thermal-auto-note')) $('sub-thermal-auto-note').hidden = state.thermal.mode !== 'auto';
+    if ($('sub-thermal-apps-count')) $('sub-thermal-apps-count').textContent = String(state.thermal.apps.length);
+
+    if (state.activeAppPkg) renderAppSettingsSubpage();
+    if (state.pkgLoaded) renderAppList();
   }
 
   async function loadWhitelist() {
     const res = await apiCall('whitelist_get');
-    const container = document.getElementById('whitelist-chips');
-    if (!container) return;
-
     if (res && res.status === 'ok') {
-      const pkgs = (res.whitelist || '').split(',').map((p) => p.trim()).filter(Boolean);
-      if (pkgs.length === 0) {
-        container.innerHTML = `<span style="font-size:0.78rem; color:var(--md-text-muted);">No whitelisted packages.</span>`;
-        return;
-      }
-      container.innerHTML = '';
-      pkgs.forEach((pkg) => {
-        const chip = document.createElement('span');
-        chip.className = 'whitelist-chip';
-        chip.innerHTML = `<span>${pkg}</span><button type="button" class="chip-remove-btn" title="Remove">&times;</button>`;
-        chip.querySelector('.chip-remove-btn').addEventListener('click', async () => {
-          await apiCall('whitelist_remove', { pkg });
-          loadWhitelist();
-        });
-        container.appendChild(chip);
-      });
+      const items = String(res.whitelist || '').split(',').map((s) => s.trim()).filter(Boolean);
+      state.whitelist = new Set(items);
+      if ($('tweaks-flush-sub')) $('tweaks-flush-sub').textContent = `Free background memory · ${state.whitelist.size} whitelisted`;
+      if ($('settings-wl-sub')) $('settings-wl-sub').textContent = `${state.whitelist.size} packages protected from flush`;
+      if (state.activeAppPkg) renderAppSettingsSubpage();
     }
   }
 
   async function loadCleanerConfig() {
     const res = await apiCall('cleaner_config_get');
     if (res && res.status === 'ok') {
-      const limitSel = document.getElementById('cleaner-limit-select');
-      const cronSel = document.getElementById('cleaner-cron-select');
-      const limVal = res.limit || res.limit_kb;
-      if (limitSel && limVal) {
-        limitSel.value = limVal;
-        syncSelectOverlay(limitSel);
-      }
-      if (cronSel && res.cron) {
-        cronSel.value = res.cron;
-        syncSelectOverlay(cronSel);
-      }
+      state.cleaner.limit = String(res.limit || res.limit_kb || '1024000');
+      state.cleaner.cron = String(res.cron || '0 */6 * * *');
+      if ($('cleaner-limit-select')) $('cleaner-limit-select').value = state.cleaner.limit;
+      if ($('cleaner-cron-select')) $('cleaner-cron-select').value = state.cleaner.cron;
+
+      const limMb = Math.round(Number(state.cleaner.limit) / 1024);
+      const limStr = limMb >= 1000 ? `${(limMb / 1000).toFixed(limMb % 1000 === 0 ? 0 : 1)} GB` : `${limMb} MB`;
+      const cronMatch = state.cleaner.cron.match(/\*\/(\d+)/);
+      const cronStr = cronMatch ? `Cron ${cronMatch[1]}h` : 'Daily';
+      if ($('tweaks-clean-sub')) $('tweaks-clean-sub').textContent = `${limStr} · ${cronStr}`;
     }
   }
 
-  document.getElementById('btn-refresh-status').addEventListener('click', () => {
-    writeTerm('opt-terminal-body', 'opt-term-dot', 'Refreshing system status...', false);
-    loadStats();
-    loadThermalStatus();
-  });
+  /* App list and per-app settings */
+  async function loadPackages() {
+    state.pkgLoading = true;
+    state.pkgError = null;
+    renderAppList();
 
-  const lodSelect = document.getElementById('lod-target-select');
-  const lodCustomInput = document.getElementById('lod-custom-pkg');
-  if (lodSelect && lodCustomInput) {
-    lodSelect.addEventListener('change', () => {
-      lodCustomInput.style.display = lodSelect.value === 'custom' ? 'block' : 'none';
-      syncSelectOverlay(lodSelect);
-    });
-  }
+    const res = await apiCall('packages', { user: state.selectedUser });
+    state.pkgLoading = false;
 
-  document.getElementById('btn-lod-enable').addEventListener('click', async () => {
-    let target = lodSelect.value;
-    if (target === 'custom') {
-      target = (lodCustomInput.value || '').trim();
-      if (!target) {
-        writeTerm('opt-terminal-body', 'opt-term-dot', 'Error: Please specify target package for Pixel LOD.');
-        return;
-      }
-    }
-    writeTerm('opt-terminal-body', 'opt-term-dot', `$ darknius-lod enable ${target}\nEnabling Pixel LOD Scaler (Grafik MC)...`, true);
-    const res = await apiCall('lod_toggle', { mode: 'enable', target });
-    writeTerm('opt-terminal-body', 'opt-term-dot', res.output || 'Pixel LOD enabled.', false);
-    loadStats();
-  });
-
-  document.getElementById('btn-lod-disable').addEventListener('click', async () => {
-    writeTerm('opt-terminal-body', 'opt-term-dot', `$ darknius-lod disable\nDisabling Pixel LOD Scaler...`, true);
-    const res = await apiCall('lod_toggle', { mode: 'disable' });
-    writeTerm('opt-terminal-body', 'opt-term-dot', res.output || 'Pixel LOD disabled.', false);
-    loadStats();
-  });
-
-  document.getElementById('btn-thermal-enable').addEventListener('click', async () => {
-    writeTerm('opt-terminal-body', 'opt-term-dot', `$ darknius-thermal enable\nStarting Darknius Thermal Killer engine...`, true);
-    const res = await apiCall('thermal_toggle', { mode: 'enable' });
-    writeTerm('opt-terminal-body', 'opt-term-dot', res.output || 'Thermal Killer active.', false);
-    loadStats();
-    loadThermalStatus();
-  });
-
-  document.getElementById('btn-thermal-disable').addEventListener('click', async () => {
-    writeTerm('opt-terminal-body', 'opt-term-dot', `$ darknius-thermal disable\nRestoring stock thermal daemons and sysfs nodes...`, true);
-    const res = await apiCall('thermal_toggle', { mode: 'disable' });
-    writeTerm('opt-terminal-body', 'opt-term-dot', res.output || 'Stock thermal limits restored.', false);
-    loadStats();
-    loadThermalStatus();
-  });
-
-  async function setThermalOption(key, val, logText) {
-    writeTerm('opt-terminal-body', 'opt-term-dot', logText || `Updating Thermal config ${key}=${val}...`, true);
-    const res = await apiCall('thermal_set', { key, val });
-    writeTerm('opt-terminal-body', 'opt-term-dot', res.output || `Thermal ${key} set to ${val}.`, false);
-    loadThermalStatus();
-    loadStats();
-  }
-
-  document.getElementById('therm-mode-select').addEventListener('change', (e) => {
-    const val = e.target.value;
-    syncSelectOverlay(e.target);
-    setThermalOption('MODE', val, `$ darknius-thermal set MODE ${val}`);
-  });
-
-  document.getElementById('therm-zone-select').addEventListener('change', (e) => {
-    const val = e.target.value;
-    syncSelectOverlay(e.target);
-    setThermalOption('ZONE_MODE', val, `$ darknius-thermal set ZONE_MODE ${val}`);
-  });
-
-  document.getElementById('therm-policy-select').addEventListener('change', (e) => {
-    const val = e.target.value;
-    syncSelectOverlay(e.target);
-    setThermalOption('ZPOLICY', val, `$ darknius-thermal set ZPOLICY ${val}`);
-  });
-
-  document.getElementById('therm-agg-switch').addEventListener('change', (e) => {
-    const val = e.target.checked ? '1' : '0';
-    setThermalOption('AGGRESSIVE', val, `$ darknius-thermal set AGGRESSIVE ${val}`);
-  });
-
-  document.getElementById('therm-hal-switch').addEventListener('change', (e) => {
-    const val = e.target.checked ? '1' : '0';
-    setThermalOption('DISABLE_HAL', val, `$ darknius-thermal set DISABLE_HAL ${val}`);
-  });
-
-  document.getElementById('therm-panic-switch').addEventListener('change', (e) => {
-    const val = e.target.checked ? '1' : '0';
-    setThermalOption('DISABLE_PANIC', val, `$ darknius-thermal set DISABLE_PANIC ${val}`);
-  });
-
-  document.getElementById('therm-charge-switch').addEventListener('change', (e) => {
-    const val = e.target.checked ? '1' : '0';
-    setThermalOption('FAST_CHARGE', val, `$ darknius-thermal set FAST_CHARGE ${val}`);
-  });
-
-  document.getElementById('btn-therm-app-add').addEventListener('click', async () => {
-    const picker = document.getElementById('therm-app-picker');
-    const pkg = (picker.value || '').trim();
-    if (!pkg) {
-      writeTerm('opt-terminal-body', 'opt-term-dot', 'Error: Select an installed app first.');
-      return;
-    }
-    const res = await apiCall('thermal_app', { op: 'add', pkg });
-    writeTerm('opt-terminal-body', 'opt-term-dot', res.output || `Added ${pkg}.`, false);
-    loadThermalStatus();
-  });
-
-  document.getElementById('therm-edit-agg').addEventListener('change', (e) => {
-    document.getElementById('therm-edit-hal-row').style.display = e.target.checked ? 'flex' : 'none';
-  });
-
-  document.getElementById('therm-edit-zone').addEventListener('change', (e) => {
-    syncSelectOverlay(e.target);
-    document.getElementById('therm-edit-policy').parentElement.style.display = e.target.value === 'kill' ? 'none' : '';
-  });
-
-  document.getElementById('btn-therm-edit-save').addEventListener('click', async () => {
-    const pkg = thermalState.editingPkg;
-    if (!pkg) return;
-    const agg = document.getElementById('therm-edit-agg').checked ? '1' : '0';
-    const hal = document.getElementById('therm-edit-hal').checked ? '1' : '0';
-    const zone = document.getElementById('therm-edit-zone').value;
-    const policy = document.getElementById('therm-edit-policy').value;
-    const res = await apiCall('thermal_app', { op: 'config', pkg, agg, policy, zone, hal });
-    writeTerm('opt-terminal-body', 'opt-term-dot', res.output || `Saved custom rules for ${pkg}.`, false);
-    loadThermalStatus();
-  });
-
-  document.getElementById('btn-therm-edit-reset').addEventListener('click', async () => {
-    const pkg = thermalState.editingPkg;
-    if (!pkg) return;
-    const res = await apiCall('thermal_app', { op: 'clear', pkg });
-    writeTerm('opt-terminal-body', 'opt-term-dot', res.output || `Reset ${pkg} to global config.`, false);
-    loadThermalStatus();
-  });
-
-  document.getElementById('btn-therm-edit-remove').addEventListener('click', async () => {
-    const pkg = thermalState.editingPkg;
-    if (!pkg) return;
-    const res = await apiCall('thermal_app', { op: 'remove', pkg });
-    writeTerm('opt-terminal-body', 'opt-term-dot', res.output || `Removed ${pkg}.`, false);
-    thermalState.editingPkg = null;
-    document.getElementById('therm-app-editor').style.display = 'none';
-    loadThermalStatus();
-  });
-
-  document.querySelectorAll('.btn-vm-preset').forEach((btn) => {
-    btn.addEventListener('click', async () => {
-      const mode = btn.dataset.mode;
-      writeTerm('opt-terminal-body', 'opt-term-dot', `$ darknius-vm ${mode}\nApplying Kernel VM profile...`, true);
-      const res = await apiCall('vm_set', { profile: mode });
-      writeTerm('opt-terminal-body', 'opt-term-dot', res.output || 'Kernel VM tuned.', false);
-      loadStats();
-    });
-  });
-
-  document.getElementById('btn-run-fstrim').addEventListener('click', async () => {
-    writeTerm('opt-terminal-body', 'opt-term-dot', `$ darknius-fstrim\nTrimming filesystem blocks (/data, /cache, /system)...`, true);
-    const res = await apiCall('fstrim');
-    writeTerm('opt-terminal-body', 'opt-term-dot', res.output || 'Storage Fstrim finished.', false);
-  });
-
-  document.getElementById('btn-doze-start').addEventListener('click', async () => {
-    writeTerm('opt-terminal-body', 'opt-term-dot', `$ darknius-doze start\nStarting Smart GMS Doze & Deep Sleep daemon...`, true);
-    const res = await apiCall('doze_toggle', { mode: 'start' });
-    writeTerm('opt-terminal-body', 'opt-term-dot', res.output || 'Deep sleep daemon active.', false);
-    loadStats();
-  });
-
-  document.getElementById('btn-doze-stop').addEventListener('click', async () => {
-    writeTerm('opt-terminal-body', 'opt-term-dot', `$ darknius-doze stop\nStopping Deep Sleep daemon...`, true);
-    const res = await apiCall('doze_toggle', { mode: 'stop' });
-    writeTerm('opt-terminal-body', 'opt-term-dot', res.output || 'Deep sleep daemon stopped.', false);
-    loadStats();
-  });
-
-  document.getElementById('btn-add-whitelist').addEventListener('click', async () => {
-    const input = document.getElementById('whitelist-pkg-input');
-    const pkg = (input.value || '').trim();
-    if (!pkg) {
-      writeTerm('opt-terminal-body', 'opt-term-dot', 'Error: Enter package name to whitelist.');
-      return;
-    }
-    const res = await apiCall('whitelist_add', { pkg });
-    writeTerm('opt-terminal-body', 'opt-term-dot', res.output || `Whitelisted ${pkg}`, false);
-    input.value = '';
-    input.dispatchEvent(new Event('input'));
-    loadWhitelist();
-  });
-
-  document.getElementById('btn-save-cleaner-config').addEventListener('click', async () => {
-    const limit = document.getElementById('cleaner-limit-select').value;
-    const interval = document.getElementById('cleaner-cron-select').value;
-    writeTerm('opt-terminal-body', 'opt-term-dot', `Saving Auto-Cleaner settings (Limit: ${limit}KB, Cron: ${interval})...`, true);
-    const res = await apiCall('cleaner_config_set', { limit, interval });
-    writeTerm('opt-terminal-body', 'opt-term-dot', res.output || 'Scheduler settings saved.', false);
-  });
-
-  document.querySelectorAll('.action-flush').forEach((btn) => {
-    btn.addEventListener('click', async () => {
-      const mode = btn.dataset.mode;
-      writeTerm('opt-terminal-body', 'opt-term-dot', `$ darknius-flush ${mode}\nRunning RAM Flush (${mode} profile)...`, true);
-      const res = await apiCall('flush', { mode });
-      writeTerm('opt-terminal-body', 'opt-term-dot', res.output || 'RAM Flush completed!', false);
-      loadStats();
-    });
-  });
-
-  document.getElementById('btn-clean-now').addEventListener('click', async () => {
-    writeTerm('opt-terminal-body', 'opt-term-dot', '$ /system/bin/cleaner\nCleaning application caches...', true);
-    const res = await apiCall('clean');
-    writeTerm('opt-terminal-body', 'opt-term-dot', res.output || 'Caches cleaned successfully!', false);
-    loadStats();
-  });
-
-  document.getElementById('btn-start-cleaner').addEventListener('click', async () => {
-    writeTerm('opt-terminal-body', 'opt-term-dot', '$ cleaner.service start\nStarting Auto Cache Cleaner service...', true);
-    const res = await apiCall('service_toggle', { mode: 'start' });
-    writeTerm('opt-terminal-body', 'opt-term-dot', res.output || 'Auto-Cleaner service started.', false);
-    loadStats();
-  });
-
-  document.getElementById('btn-stop-cleaner').addEventListener('click', async () => {
-    writeTerm('opt-terminal-body', 'opt-term-dot', '$ cleaner.service stop\nStopping Auto Cache Cleaner service...', true);
-    const res = await apiCall('service_toggle', { mode: 'stop' });
-    writeTerm('opt-terminal-body', 'opt-term-dot', res.output || 'Auto-Cleaner service stopped.', false);
-    loadStats();
-  });
-
-  async function loadPackages(selectedUser, silent = false) {
-    const user = (typeof selectedUser === 'string' && selectedUser)
-      ? selectedUser
-      : (document.getElementById('freeze-user-select').value || '0');
-    const res = await apiCall('packages', { user });
-    if (res && res.status === 'ok') {
-      pkgState.system = (res.system || '').split(',').filter(Boolean);
-      pkgState.user = (res.user || '').split(',').filter(Boolean);
-      pkgState.frozen = new Set((res.frozen || '').split(',').filter(Boolean));
-      pkgState.removed = new Set((res.removed || '').split(',').filter(Boolean));
-      populateThermalAppPicker();
-      if (!silent) {
-        renderFreezeList();
-        renderDebloatList();
-      }
-    }
-  }
-
-  function renderFreezeList() {
-    const filter = document.getElementById('freeze-filter-select').value;
-    const q = (document.getElementById('freeze-search').value || '').toLowerCase().trim();
-    const container = document.getElementById('freeze-pkg-list');
-
-    let items = [];
-    if (filter === 'all' || filter === 'user' || filter === 'frozen') {
-      pkgState.user.forEach((p) => items.push({ pkg: p, type: 'user', frozen: pkgState.frozen.has(p) }));
-    }
-    if (filter === 'all' || filter === 'system' || filter === 'frozen') {
-      pkgState.system.forEach((p) => items.push({ pkg: p, type: 'system', frozen: pkgState.frozen.has(p) }));
-    }
-    if (filter === 'frozen') {
-      items = items.filter((i) => i.frozen);
-    }
-    if (q) {
-      items = items.filter((i) => i.pkg.toLowerCase().includes(q));
-    }
-
-    if (items.length === 0) {
-      container.innerHTML = `<div class="pkg-item"><span class="pkg-name">No matching packages found.</span></div>`;
+    if (!res || res.status !== 'ok') {
+      state.pkgError = (res && res.output) || 'Unable to load packages from package manager.';
+      renderAppList();
       return;
     }
 
-    container.innerHTML = '';
-    items.slice(0, 250).forEach((item) => {
-      const row = document.createElement('div');
-      row.className = 'pkg-item';
-      const btnClass = item.frozen ? 'tonal' : 'tonal-primary';
-      const btnText = item.frozen ? 'Unfreeze' : 'Freeze';
-      const safety = getPackageSafety(item.pkg, item.type === 'system');
+    state.pkgLoaded = true;
+    state.pkgs.user = String(res.user || '').split(',').map((s) => s.trim()).filter(Boolean);
+    state.pkgs.system = String(res.system || '').split(',').map((s) => s.trim()).filter(Boolean);
+    state.pkgs.frozen = new Set(String(res.frozen || '').split(',').map((s) => s.trim()).filter(Boolean));
+    state.pkgs.removed = new Set(String(res.removed || '').split(',').map((s) => s.trim()).filter(Boolean));
+    state.pkgLimit = 80;
+    renderAppList();
+  }
+
+  function renderAppList() {
+    const statusBox = $('apps-status-box');
+    const statusText = $('apps-status-text');
+    const retryBtn = $('btn-apps-retry');
+    const listWrap = $('apps-list-stack');
+    const moreWrap = $('apps-load-more-wrap');
+    if (!listWrap) return;
+
+    if (state.pkgLoading) {
+      statusText.textContent = `Scanning installed packages (User: ${state.selectedUser})...`;
+      retryBtn.hidden = true;
+      statusBox.hidden = false;
+      listWrap.innerHTML = '';
+      moreWrap.hidden = true;
+      return;
+    }
+
+    if (state.pkgError) {
+      statusText.textContent = state.pkgError;
+      retryBtn.hidden = false;
+      statusBox.hidden = false;
+      listWrap.innerHTML = '';
+      moreWrap.hidden = true;
+      return;
+    }
+
+    const q = state.searchQuery.trim().toLowerCase();
+    const userSet = new Set(state.pkgs.user);
+    const sysSet = new Set(state.pkgs.system);
+
+    // Combine deduplicated packages
+    const seen = new Map();
+    state.pkgs.user.forEach((p) => seen.set(p, { pkg: p, isSys: false }));
+    state.pkgs.system.forEach((p) => { if (!seen.has(p)) seen.set(p, { pkg: p, isSys: true }); });
+    state.pkgs.removed.forEach((p) => { if (!seen.has(p)) seen.set(p, { pkg: p, isSys: !userSet.has(p) && sysSet.has(p) }); });
+
+    const rows = [];
+    for (const item of seen.values()) {
+      const isFrozen = state.pkgs.frozen.has(item.pkg);
+      const isRemoved = state.pkgs.removed.has(item.pkg);
+      const isTherm = state.thermal.apps.includes(item.pkg);
+      const isLod = !!state.lod.appLevels[item.pkg];
+
+      if (state.pkgFilter === 'user' && item.isSys) continue;
+      if (state.pkgFilter === 'system' && !item.isSys) continue;
+      if (state.pkgFilter === 'thermal' && !isTherm) continue;
+      if (state.pkgFilter === 'lod' && !isLod) continue;
+      if (state.pkgFilter === 'frozen' && !isFrozen) continue;
+      if (state.pkgFilter === 'removed' && !isRemoved) continue;
+
+      const label = formatAppName(item.pkg);
+      if (q && !item.pkg.toLowerCase().includes(q) && !label.toLowerCase().includes(q)) continue;
+
+      rows.push({ ...item, label, isFrozen, isRemoved, isTherm, isLod });
+    }
+
+    // Sort configured or user apps nicely, then alphabetically
+    rows.sort((a, b) => {
+      const aScore = (a.isTherm || a.isLod ? 2 : 0) + (!a.isSys ? 1 : 0);
+      const bScore = (b.isTherm || b.isLod ? 2 : 0) + (!b.isSys ? 1 : 0);
+      if (aScore !== bScore) return bScore - aScore;
+      return a.label.localeCompare(b.label);
+    });
+
+    if (rows.length === 0) {
+      statusText.textContent = q
+        ? `No packages match "${q}".`
+        : 'No packages match this filter. Tap + above to manage a custom package ID.';
+      retryBtn.hidden = true;
+      statusBox.hidden = false;
+      listWrap.innerHTML = '';
+      moreWrap.hidden = true;
+      return;
+    }
+
+    statusBox.hidden = true;
+    listWrap.innerHTML = '';
+    const sliced = rows.slice(0, state.pkgLimit);
+
+    const frag = document.createDocumentFragment();
+    sliced.forEach((item) => {
+      const safety = getPackageSafety(item.pkg, item.isSys);
+      const row = document.createElement('button');
+      row.type = 'button';
+      row.className = 'app-list-item';
+      row.setAttribute('role', 'listitem');
+
+      const tagsHtml = [
+        `<span class="mini-tag ${safety.level}">${safety.label}</span>`,
+        `<span class="mini-tag">${item.isSys ? 'System' : 'User'}</span>`
+      ];
+      if (item.isTherm) tagsHtml.push('<span class="mini-tag active">Thermal</span>');
+      if (item.isLod) tagsHtml.push(`<span class="mini-tag active">LOD +${escapeHtml(state.lod.appLevels[item.pkg])}</span>`);
+      if (state.whitelist.has(item.pkg)) tagsHtml.push('<span class="mini-tag">Whitelist</span>');
+      if (item.isFrozen) tagsHtml.push('<span class="mini-tag caution">Frozen</span>');
+      if (item.isRemoved) tagsHtml.push('<span class="mini-tag removed">Removed</span>');
 
       row.innerHTML = `
-        <div class="pkg-info">
-          <span class="pkg-name">${item.pkg}</span>
-          <div class="pkg-badges">
-            <span class="pkg-tag">${item.type === 'system' ? 'System' : 'User'}</span>
-            <span class="pkg-tag ${safety.level}">${safety.label}</span>
-            ${item.frozen ? '<span class="pkg-tag frozen">Frozen</span>' : ''}
-          </div>
-        </div>
-        <button type="button" class="m3-btn pkg-action-btn ${btnClass}">
-          <span class="marquee-clip"><span class="marquee-track">${btnText}</span></span>
-        </button>
+        <span class="circle-monogram" aria-hidden="true">${escapeHtml(appInitials(item.label))}</span>
+        <span class="row-copy">
+          <span class="row-title">${escapeHtml(item.label)}</span>
+          <span class="row-sub mono">${escapeHtml(item.pkg)}</span>
+          <span class="app-badge-strip">${tagsHtml.join('')}</span>
+        </span>
+        <svg class="row-chevron" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M9 6l6 6-6 6"/>
+        </svg>
       `;
-
-      row.querySelector('button').addEventListener('click', () => {
-        doFreezeAction(item.frozen ? 'unfreeze' : 'freeze', item.pkg);
-      });
-      container.appendChild(row);
+      row.addEventListener('click', () => openAppSettings(item.pkg, item.isSys));
+      frag.appendChild(row);
     });
-    requestAnimationFrame(refreshAllMarquees);
+    listWrap.appendChild(frag);
+    moreWrap.hidden = rows.length <= state.pkgLimit;
   }
 
-  async function doFreezeAction(action, pkg) {
-    const user = document.getElementById('freeze-user-select').value || 'all';
-    writeTerm('freeze-terminal-body', 'freeze-term-dot', `$ darknius-freeze ${action} ${pkg} --user ${user}`, true);
-    const res = await apiCall(action, { pkg, user });
-    writeTerm('freeze-terminal-body', 'freeze-term-dot', res.output || 'Done!', false);
-    if (action === 'freeze') pkgState.frozen.add(pkg);
-    else pkgState.frozen.delete(pkg);
-    renderFreezeList();
+  function openAppSettings(pkg, isSystem) {
+    state.activeAppPkg = pkg;
+    state.activeAppIsSys = !!isSystem;
+    renderAppSettingsSubpage();
+    openSubpage('sub-appsettings');
   }
 
-  document.getElementById('btn-manual-freeze').addEventListener('click', () => {
-    const pkg = (document.getElementById('freeze-manual-pkg').value || '').trim();
-    if (!pkg) return writeTerm('freeze-terminal-body', 'freeze-term-dot', 'Error: Please enter a package name first!');
-    doFreezeAction('freeze', pkg);
-  });
+  function renderAppSettingsSubpage() {
+    const pkg = state.activeAppPkg;
+    if (!pkg) return;
 
-  document.getElementById('btn-manual-unfreeze').addEventListener('click', () => {
-    const pkg = (document.getElementById('freeze-manual-pkg').value || '').trim();
-    if (!pkg) return writeTerm('freeze-terminal-body', 'freeze-term-dot', 'Error: Please enter a package name first!');
-    doFreezeAction('unfreeze', pkg);
-  });
+    const appName = formatAppName(pkg);
+    const safety = getPackageSafety(pkg, state.activeAppIsSys);
+    const isThermTarget = state.thermal.apps.includes(pkg);
+    const thermOverride = state.thermal.appConfigs[pkg];
+    const isWl = state.whitelist.has(pkg);
+    const lodLvl = state.lod.appLevels[pkg] || '0';
+    const isFrozen = state.pkgs.frozen.has(pkg);
+    const isRemoved = state.pkgs.removed.has(pkg);
 
-  function renderDebloatList() {
-    const filter = document.getElementById('debloat-filter-select').value;
-    const q = (document.getElementById('debloat-search').value || '').toLowerCase().trim();
-    const container = document.getElementById('debloat-pkg-list');
+    $('appset-monogram').textContent = appInitials(appName);
+    $('appset-name').textContent = appName;
+    $('appset-pkg').textContent = pkg;
 
-    let items = [];
-    if (filter === 'removed') {
-      pkgState.removed.forEach((p) => items.push({ pkg: p, type: 'removed' }));
+    const badgeParts = [
+      `<span class="tonal-pill ${safety.level === 'safe' ? 'ok' : safety.level === 'caution' ? 'warn' : 'danger'}">${safety.label}</span>`,
+      `<span class="tonal-pill">${state.activeAppIsSys ? 'System App' : 'User App'}</span>`
+    ];
+    if (isRemoved) badgeParts.push('<span class="tonal-pill danger">Debloated</span>');
+    $('appset-badges').innerHTML = badgeParts.join('');
+
+    $('sw-appset-thermal').checked = isThermTarget;
+
+    // Populate thermal per-app override form
+    const conf = thermOverride || {
+      agg: state.thermal.aggressive,
+      policy: state.thermal.policy,
+      zone: state.thermal.zoneMode,
+      hal: state.thermal.disableHal
+    };
+
+    $('appset-therm-badge').textContent = thermOverride ? 'Custom' : 'Global';
+    $('appset-therm-badge').className = 'tonal-pill' + (thermOverride ? ' active' : '');
+    $('appset-therm-rule-sub').textContent = thermOverride
+      ? `${conf.zone === 'kill' ? 'Kill Zones' : 'Spoof (' + conf.policy + ')'}${conf.agg ? ' · Aggressive' : ''}`
+      : 'Inherit global rules';
+
+    $('appset-therm-zone').value = conf.zone || 'spoof';
+    const polSel = $('appset-therm-policy');
+    polSel.innerHTML = '';
+    state.thermal.availablePolicies.forEach((p) => {
+      const o = document.createElement('option');
+      o.value = p;
+      o.textContent = `Policy: ${p}`;
+      polSel.appendChild(o);
+    });
+    polSel.value = state.thermal.availablePolicies.includes(conf.policy) ? conf.policy : state.thermal.availablePolicies[0];
+    polSel.disabled = conf.zone === 'kill';
+
+    $('appset-therm-agg').checked = !!conf.agg;
+    $('appset-therm-hal').checked = !!conf.hal;
+    $('appset-therm-hal-wrap').hidden = !conf.agg;
+
+    $('sw-appset-whitelist').checked = isWl;
+
+    // Pixel LOD
+    $('appset-lod-badge').textContent = lodLvl === '0' ? 'Default' : `Active +${lodLvl}`;
+    $('appset-lod-badge').className = 'tonal-pill' + (lodLvl === '0' ? '' : ' ok');
+    document.querySelectorAll('#appset-lod-pills .seg-opt').forEach((b) => {
+      b.classList.toggle('active', b.dataset.level === String(lodLvl));
+    });
+
+    // Lifecycle
+    const uLabel = state.selectedUser === 'all' ? 'All Users' : `User ${state.selectedUser}`;
+    $('appset-freeze-sub').textContent = `Target profile: ${uLabel}`;
+    $('sw-appset-freeze').checked = isFrozen;
+    $('sw-appset-freeze').disabled = isRemoved;
+
+    const debloatBtn = $('btn-appset-debloat');
+    const debloatMode = $('appset-debloat-mode');
+    if (isRemoved) {
+      $('appset-debloat-title').textContent = 'Restore Removed APK';
+      debloatBtn.textContent = 'Restore';
+      debloatBtn.className = 'pill-btn primary compact';
+      debloatMode.hidden = true;
     } else {
-      if (filter === 'all' || filter === 'system') {
-        pkgState.system.forEach((p) => items.push({ pkg: p, type: 'system' }));
-      }
-      if (filter === 'all' || filter === 'user') {
-        pkgState.user.forEach((p) => items.push({ pkg: p, type: 'user' }));
-      }
+      $('appset-debloat-title').textContent = 'Debloat / Remove APK';
+      debloatBtn.textContent = 'Remove';
+      debloatBtn.className = 'pill-btn danger compact';
+      debloatMode.hidden = false;
     }
-    if (q) {
-      items = items.filter((i) => i.pkg.toLowerCase().includes(q));
-    }
-
-    if (items.length === 0) {
-      container.innerHTML = `<div class="pkg-item"><span class="pkg-name">No packages to display.</span></div>`;
-      return;
-    }
-
-    container.innerHTML = '';
-    items.slice(0, 250).forEach((item) => {
-      const row = document.createElement('div');
-      row.className = 'pkg-item';
-      const isRemoved = item.type === 'removed';
-      const btnClass = isRemoved ? 'tonal' : 'filled-danger';
-      const btnText = isRemoved ? 'Restore' : 'Remove';
-      const safety = getPackageSafety(item.pkg, item.type === 'system');
-
-      row.innerHTML = `
-        <div class="pkg-info">
-          <span class="pkg-name">${item.pkg}</span>
-          <div class="pkg-badges">
-            <span class="pkg-tag ${isRemoved ? 'frozen' : ''}">${item.type === 'system' ? 'System' : isRemoved ? 'Removed' : 'User'}</span>
-            <span class="pkg-tag ${safety.level}">${safety.label}</span>
-          </div>
-        </div>
-        <button type="button" class="m3-btn pkg-action-btn ${btnClass}">
-          <span class="marquee-clip"><span class="marquee-track">${btnText}</span></span>
-        </button>
-      `;
-
-      row.querySelector('button').addEventListener('click', () => {
-        doDebloatAction(isRemoved ? 'restore' : 'remove', item.pkg);
-      });
-      container.appendChild(row);
-    });
-    requestAnimationFrame(refreshAllMarquees);
   }
 
-  async function doDebloatAction(action, pkg) {
-    const user = document.getElementById('debloat-user-select').value || 'all';
-    const mode = document.getElementById('debloat-mode-select').value || 'systemless';
-    const flagStr = action === 'remove' && mode === 'systemless' ? ' --systemless' : '';
-    writeTerm('debloat-terminal-body', 'debloat-term-dot', `$ darknius-debloat ${action} ${pkg} --user ${user}${flagStr}`, true);
-    const res = await apiCall(action, { pkg, user, mode });
-    writeTerm('debloat-terminal-body', 'debloat-term-dot', res.output || 'Done!', false);
-    if (action === 'remove') pkgState.removed.add(pkg);
-    else pkgState.removed.delete(pkg);
-    loadPackages();
-  }
-
-  document.getElementById('btn-manual-remove').addEventListener('click', () => {
-    const pkg = (document.getElementById('debloat-manual-pkg').value || '').trim();
-    if (!pkg) return writeTerm('debloat-terminal-body', 'debloat-term-dot', 'Error: Please enter a package name first!');
-    doDebloatAction('remove', pkg);
-  });
-
-  document.getElementById('btn-manual-restore').addEventListener('click', () => {
-    const pkg = (document.getElementById('debloat-manual-pkg').value || '').trim();
-    if (!pkg) return writeTerm('debloat-terminal-body', 'debloat-term-dot', 'Error: Please enter a package name first!');
-    doDebloatAction('restore', pkg);
-  });
-
-  document.getElementById('freeze-user-select').addEventListener('change', (e) => loadPackages(e.target.value));
-  document.getElementById('freeze-filter-select').addEventListener('change', renderFreezeList);
-  document.getElementById('freeze-search').addEventListener('input', renderFreezeList);
-  document.getElementById('btn-reload-freeze').addEventListener('click', () => {
-    writeTerm('freeze-terminal-body', 'freeze-term-dot', 'Reloading package list...', false);
-    loadPackages(document.getElementById('freeze-user-select').value);
-  });
-
-  document.getElementById('debloat-user-select').addEventListener('change', (e) => loadPackages(e.target.value));
-  document.getElementById('debloat-filter-select').addEventListener('change', renderDebloatList);
-  document.getElementById('debloat-search').addEventListener('input', renderDebloatList);
-  document.getElementById('btn-reload-debloat').addEventListener('click', () => {
-    writeTerm('debloat-terminal-body', 'debloat-term-dot', 'Reloading package list...', false);
-    loadPackages(document.getElementById('debloat-user-select').value);
-  });
-
+  /* Module log viewer */
   async function loadLogs() {
     const res = await apiCall('logs');
     if (res && res.status === 'ok') {
-      document.getElementById('log-cleaner').textContent = res.cleaner_log || 'No logs yet.';
-      document.getElementById('log-flush').textContent = res.flush_log || 'No logs yet.';
-      document.getElementById('log-apk').textContent = res.apk_log || 'No logs yet.';
+      $('log-cleaner').textContent = res.cleaner_log || '(empty)';
+      $('log-flush').textContent = res.flush_log || '(empty)';
+      $('log-apk').textContent = res.apk_log || '(empty)';
+    } else {
+      const msg = (res && res.output) || 'Failed to read logs.';
+      $('log-cleaner').textContent = msg;
+      $('log-flush').textContent = msg;
+      $('log-apk').textContent = msg;
     }
   }
 
-  document.getElementById('btn-refresh-logs').addEventListener('click', loadLogs);
-  document.getElementById('btn-clear-logs').addEventListener('click', async () => {
-    await apiCall('clear_logs');
-    loadLogs();
-  });
+  /* Action modals (Flush modes, Whitelist, Custom package) */
+  function openFlushModesModal() {
+    openModal({
+      title: 'RAM Flush Modes (Reborn)',
+      html: `
+        <p>Select memory reclamation mode:</p>
+        <div class="segmented-stack">
+          <button class="seg-row interactive modal-flush-opt" type="button" data-flush="1">
+            <span class="row-copy">
+              <span class="row-title">Mode 1 · Safe App Trim</span>
+              <span class="row-sub">Trim non-whitelisted background tasks safely</span>
+            </span>
+          </button>
+          <button class="seg-row interactive modal-flush-opt" type="button" data-flush="2">
+            <span class="row-copy">
+              <span class="row-title">Mode 2 · User Apps + Page Cache</span>
+              <span class="row-sub">Drop page cache and reclaim user apps</span>
+            </span>
+          </button>
+          <button class="seg-row interactive modal-flush-opt" type="button" data-flush="3">
+            <span class="row-copy">
+              <span class="row-title">Mode 3 · Deep VM Drop + Kill</span>
+              <span class="row-sub">Aggressive memory reclamation across zones</span>
+            </span>
+          </button>
+          <button class="seg-row interactive modal-flush-opt" type="button" data-flush="5">
+            <span class="row-copy">
+              <span class="row-title">Mode 5 · Flush + Fstrim + Clean</span>
+              <span class="row-sub">Combined safe RAM flush, trim, and cache cleanup</span>
+            </span>
+          </button>
+        </div>
+      `,
+      actions: [
+        {
+          label: 'Manage Whitelist',
+          variant: 'secondary',
+          onClick: () => { closeModal(); openWhitelistModal(); }
+        },
+        { label: 'Close', variant: 'primary' }
+      ]
+    });
 
-  window.addEventListener('DOMContentLoaded', () => {
-    setupMarqueeElements();
+    document.querySelectorAll('.modal-flush-opt').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        const mode = btn.dataset.flush;
+        closeModal();
+        showToast(`Running RAM Flush mode ${mode}...`);
+        logConsole(`$ raff-flush ${mode}`, true);
+        const res = await apiCall('flush', { mode });
+        logConsole(res.output || `RAM Flush (${mode}) completed.`, false);
+        showToast(res.status === 'ok' ? `RAM Flush ${mode} complete` : (res.output || 'Flush error'));
+        loadStats();
+      });
+    });
+  }
+
+  async function openWhitelistModal() {
+    await loadWhitelist();
+    const renderBody = () => {
+      const pkgs = [...state.whitelist].sort();
+      const chips = pkgs.length
+        ? pkgs.map((p) => `
+          <div class="seg-row" style="min-height:46px;padding:8px 12px;">
+            <span class="row-copy"><span class="row-title mono" style="font-size:0.8rem;">${escapeHtml(p)}</span></span>
+            <button class="pill-btn secondary compact modal-wl-del" type="button" data-pkg="${escapeHtml(p)}">Remove</button>
+          </div>`).join('')
+        : '<p class="row-sub">No packages currently protected.</p>';
+
+      return `
+        <p>Apps in whitelist stay alive during RAM Flush (Reborn).</p>
+        <div class="dual-btn-row" style="align-items:center;">
+          <input id="modal-wl-input" class="expressive-input" type="text" placeholder="Package ID (e.g. com.whatsapp)" style="flex:1 1 180px;" />
+          <button id="modal-wl-add-btn" class="pill-btn primary compact" type="button" style="flex:0 0 auto;">Add</button>
+        </div>
+        <div id="modal-wl-list" class="segmented-stack" style="max-height:240px;overflow-y:auto;">${chips}</div>
+      `;
+    };
+
+    openModal({
+      title: 'Flush RAM Whitelist',
+      html: renderBody(),
+      actions: [{ label: 'Done', variant: 'primary' }]
+    });
+
+    const wireModalWhitelist = () => {
+      const addBtn = $('modal-wl-add-btn');
+      const inp = $('modal-wl-input');
+      if (addBtn && inp) {
+        addBtn.addEventListener('click', async () => {
+          const pkg = inp.value.trim();
+          if (!pkg) return;
+          const res = await apiCall('whitelist_add', { pkg });
+          await loadWhitelist();
+          showToast(res.output || `Added ${pkg}`);
+          $('modal-body').innerHTML = renderBody();
+          wireModalWhitelist();
+        });
+      }
+      document.querySelectorAll('.modal-wl-del').forEach((b) => {
+        b.addEventListener('click', async () => {
+          const pkg = b.dataset.pkg;
+          await apiCall('whitelist_remove', { pkg });
+          await loadWhitelist();
+          showToast(`Removed ${pkg}`);
+          $('modal-body').innerHTML = renderBody();
+          wireModalWhitelist();
+        });
+      });
+    };
+    wireModalWhitelist();
+  }
+
+  function openCustomPackageModal() {
+    openModal({
+      title: 'Inspect Package ID',
+      html: `
+        <p>Enter any package identifier to open per-app Thermal, Pixel LOD, Whitelist, Freeze, or Restore settings.</p>
+        <input id="modal-custom-pkg-inp" class="expressive-input mono" type="text" placeholder="e.g. com.dts.freefireth" />
+      `,
+      actions: [
+        { label: 'Cancel', variant: 'secondary' },
+        {
+          label: 'Open App Settings',
+          variant: 'primary',
+          onClick: (close) => {
+            const val = ($('modal-custom-pkg-inp') && $('modal-custom-pkg-inp').value || '').trim();
+            if (!val) {
+              showToast('Please enter a valid package ID');
+              return;
+            }
+            close();
+            openAppSettings(val, state.pkgs.system.includes(val));
+          }
+        }
+      ]
+    });
+    setTimeout(() => {
+      const inp = $('modal-custom-pkg-inp');
+      if (inp) inp.focus();
+    }, 30);
+  }
+
+  /* Custom banner image reader */
+  function readBannerImageFile(file) {
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = (ev) => {
+      const dataUrl = ev.target && ev.target.result;
+      if (!dataUrl) return;
+      const img = new Image();
+      img.onload = () => {
+        const maxW = 1024;
+        const scale = img.width > maxW ? maxW / img.width : 1;
+        const canvas = document.createElement('canvas');
+        canvas.width = Math.round(img.width * scale);
+        canvas.height = Math.round(img.height * scale);
+        const ctx = canvas.getContext('2d');
+        ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+        try {
+          pers.bannerCustomDataUrl = canvas.toDataURL('image/jpeg', 0.85);
+          pers.bannerEnabled = true;
+          savePersonalization();
+          syncPersonalizationDOM();
+          showToast('Banner artwork updated');
+        } catch (_) {
+          showToast('Image too large to save locally');
+        }
+      };
+      img.src = dataUrl;
+    };
+    reader.readAsDataURL(file);
+  }
+
+  /* DOM event bindings */
+  function bindEvents() {
+    // Bottom Navigation
+    document.querySelectorAll('#bottom-nav .nav-pill').forEach((btn) => {
+      btn.addEventListener('click', () => switchTab(btn.dataset.tab));
+    });
+
+    // Sub-page Back buttons
+    document.querySelectorAll('.sub-back-btn').forEach((btn) => {
+      btn.addEventListener('click', closeSubpage);
+    });
+
+    // Modal backdrop / close / Escape key
+    if ($('btn-modal-close')) $('btn-modal-close').addEventListener('click', closeModal);
+    if ($('app-modal-backdrop')) {
+      $('app-modal-backdrop').addEventListener('click', (e) => {
+        if (e.target === $('app-modal-backdrop')) closeModal();
+      });
+    }
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') {
+        if ($('app-modal-backdrop') && !$('app-modal-backdrop').hidden) {
+          closeModal();
+        } else if (state.subStack.length > 0) {
+          closeSubpage();
+        }
+      }
+    });
+
+    // Home Tab
+    $('btn-home-refresh').addEventListener('click', async () => {
+      showToast('Refreshing status...');
+      await Promise.all([loadStats(), loadThermalStatus(), loadLodStatus()]);
+    });
+    $('home-tile-kernel').addEventListener('click', () => openSubpage('sub-kernel'));
+    $('home-tile-root').addEventListener('click', async () => {
+      await loadStats();
+      showToast(state.bridgeReady ? 'Root bridge verified' : 'Root/CGI bridge unreachable');
+    });
+    $('btn-device-accordion').addEventListener('click', () => {
+      const btn = $('btn-device-accordion');
+      const grid = $('device-info-grid');
+      const next = btn.getAttribute('aria-expanded') !== 'true';
+      btn.setAttribute('aria-expanded', String(next));
+      grid.hidden = !next;
+    });
+    $('home-open-about').addEventListener('click', () => openSubpage('sub-about'));
+
+    // App list Tab
+    $('btn-apps-search-toggle').addEventListener('click', () => {
+      const drawer = $('apps-search-wrap');
+      const expanded = !drawer.hidden;
+      drawer.hidden = expanded;
+      $('btn-apps-search-toggle').setAttribute('aria-expanded', String(!expanded));
+      if (!expanded) {
+        $('apps-search-input').focus();
+      } else {
+        state.searchQuery = '';
+        $('apps-search-input').value = '';
+        renderAppList();
+      }
+    });
+    $('apps-search-input').addEventListener('input', (e) => {
+      state.searchQuery = e.target.value || '';
+      state.pkgLimit = 80;
+      renderAppList();
+    });
+    $('btn-apps-manual').addEventListener('click', openCustomPackageModal);
+    $('btn-apps-reload').addEventListener('click', loadPackages);
+    $('btn-apps-retry').addEventListener('click', loadPackages);
+    $('btn-apps-load-more').addEventListener('click', () => {
+      state.pkgLimit += 80;
+      renderAppList();
+    });
+    document.querySelectorAll('#tab-apps .filter-chip').forEach((chip) => {
+      chip.addEventListener('click', () => {
+        document.querySelectorAll('#tab-apps .filter-chip').forEach((c) => c.classList.remove('active'));
+        chip.classList.add('active');
+        state.pkgFilter = chip.dataset.filter;
+        state.pkgLimit = 80;
+        renderAppList();
+      });
+    });
+    $('apps-user-select').addEventListener('change', (e) => {
+      state.selectedUser = e.target.value;
+      loadPackages();
+    });
+
+    // Tweaks Tab
+    $('btn-tweaks-console').addEventListener('click', () => openSubpage('sub-logs'));
+    $('tweaks-open-kernel').addEventListener('click', () => openSubpage('sub-kernel'));
+    $('tweaks-open-thermal').addEventListener('click', () => openSubpage('sub-thermal'));
+
+    // Pixel LOD Target & Levels
+    $('tweaks-lod-target').addEventListener('change', () => {
+      refreshLodUI(false);
+    });
+    $('tweaks-lod-custom').addEventListener('input', () => {
+      refreshLodUI(false);
+    });
+    document.querySelectorAll('#tweaks-lod-levels .seg-opt').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        const level = btn.dataset.level;
+        const sel = $('tweaks-lod-target');
+        let target = sel.value;
+        if (target === 'custom') {
+          target = ($('tweaks-lod-custom').value || '').trim();
+          if (!target) {
+            showToast('Enter custom package ID first');
+            $('tweaks-lod-custom').focus();
+            return;
+          }
+        }
+        const isOff = level === '0';
+        showToast(isOff ? 'Disabling Pixel LOD...' : `Applying Pixel LOD +${level}...`);
+        logConsole(`$ darknius-lod ${isOff ? 'disable' : 'enable'} ${target} ${isOff ? '' : level}`, true);
+        const res = await apiCall('lod_toggle', {
+          mode: isOff ? 'disable' : 'enable',
+          target,
+          level
+        });
+        logConsole(res.output || 'LOD updated.', false);
+        await Promise.all([loadStats(), loadLodStatus()]);
+        if (state.pkgLoaded) renderAppList();
+      });
+    });
+
+    // RAM Flush, Fstrim, Clean, Thermal, Doze on Tweaks
+    $('btn-tweaks-flush-safe').addEventListener('click', async () => {
+      showToast('Running RAM Flush (Safe)...');
+      logConsole('$ raff-flush safe', true);
+      const res = await apiCall('flush', { mode: 'safe' });
+      logConsole(res.output || 'RAM Flush complete.', false);
+      showToast(res.status === 'ok' ? 'RAM Flush Safe done' : (res.output || 'Flush error'));
+      loadStats();
+    });
+    $('btn-tweaks-flush-modes').addEventListener('click', openFlushModesModal);
+
+    const handleFstrim = async () => {
+      showToast('Running storage Fstrim...');
+      logConsole('$ darknius-fstrim', true);
+      const res = await apiCall('fstrim');
+      logConsole(res.output || 'Fstrim complete.', false);
+      showToast(res.status === 'ok' ? 'Fstrim completed' : (res.output || 'Fstrim error'));
+    };
+    $('btn-tweaks-fstrim').addEventListener('click', handleFstrim);
+    $('btn-sub-fstrim').addEventListener('click', handleFstrim);
+
+    const handleClean = async () => {
+      showToast('Cleaning app caches...');
+      logConsole('$ cleaner', true);
+      const res = await apiCall('clean');
+      logConsole(res.output || 'Cache clean complete.', false);
+      showToast(res.status === 'ok' ? 'Cache cleanup finished' : (res.output || 'Clean error'));
+      loadStats();
+    };
+    $('btn-tweaks-clean').addEventListener('click', handleClean);
+    $('btn-sub-clean-now').addEventListener('click', handleClean);
+
+    $('sw-tweaks-thermal').addEventListener('change', async (e) => {
+      const enable = e.target.checked;
+      showToast(enable ? 'Enabling Thermal Killer...' : 'Restoring Stock Thermal...');
+      logConsole(`$ darknius-thermal ${enable ? 'enable' : 'disable'}`, true);
+      const res = await apiCall('thermal_toggle', { mode: enable ? 'enable' : 'disable' });
+      logConsole(res.output || 'Thermal updated.', false);
+      await Promise.all([loadStats(), loadThermalStatus()]);
+    });
+
+    $('sw-tweaks-doze').addEventListener('change', async (e) => {
+      const start = e.target.checked;
+      showToast(start ? 'Starting GMS Doze daemon...' : 'Stopping GMS Doze daemon...');
+      logConsole(`$ darknius-doze ${start ? 'start' : 'stop'}`, true);
+      const res = await apiCall('doze_toggle', { mode: start ? 'start' : 'stop' });
+      logConsole(res.output || 'Doze updated.', false);
+      await loadStats();
+    });
+
+    // Sub-page: Kernel & Storage
+    document.querySelectorAll('.vm-preset-card').forEach((card) => {
+      card.addEventListener('click', async () => {
+        const profile = card.dataset.mode;
+        showToast(`Applying Kernel VM: ${profile}...`);
+        logConsole(`$ darknius-vm ${profile}`, true);
+        const res = await apiCall('vm_set', { profile });
+        logConsole(res.output || `VM set to ${profile}`, false);
+        await loadStats();
+      });
+    });
+
+    $('sw-cleaner-daemon').addEventListener('change', async (e) => {
+      const mode = e.target.checked ? 'start' : 'stop';
+      showToast(`${mode === 'start' ? 'Starting' : 'Stopping'} Auto-Cleaner...`);
+      const res = await apiCall('service_toggle', { mode });
+      logConsole(res.output || `Cleaner ${mode}`, false);
+      await loadStats();
+    });
+
+    $('btn-save-cleaner-config').addEventListener('click', async () => {
+      const limit = $('cleaner-limit-select').value;
+      const interval = $('cleaner-cron-select').value;
+      const res = await apiCall('cleaner_config_set', { limit, interval });
+      showToast(res.output || 'Scheduler saved');
+      await loadCleanerConfig();
+      await loadStats();
+    });
+
+    // Sub-page: Thermal Engine
+    $('btn-sub-therm-enable').addEventListener('click', async () => {
+      const res = await apiCall('thermal_toggle', { mode: 'enable' });
+      showToast('Thermal Killer enabled');
+      logConsole(res.output || 'Thermal enabled', false);
+      await Promise.all([loadStats(), loadThermalStatus()]);
+    });
+    $('btn-sub-therm-disable').addEventListener('click', async () => {
+      const res = await apiCall('thermal_toggle', { mode: 'disable' });
+      showToast('Stock thermal limits restored');
+      logConsole(res.output || 'Thermal restored', false);
+      await Promise.all([loadStats(), loadThermalStatus()]);
+    });
+
+    const thermSets = [
+      ['therm-mode-select', 'MODE', (el) => el.value],
+      ['therm-zone-select', 'ZONE_MODE', (el) => el.value],
+      ['therm-policy-select', 'ZPOLICY', (el) => el.value],
+      ['therm-agg-switch', 'AGGRESSIVE', (el) => (el.checked ? '1' : '0')],
+      ['therm-hal-switch', 'DISABLE_HAL', (el) => (el.checked ? '1' : '0')],
+      ['therm-panic-switch', 'DISABLE_PANIC', (el) => (el.checked ? '1' : '0')],
+      ['therm-charge-switch', 'FAST_CHARGE', (el) => (el.checked ? '1' : '0')]
+    ];
+    thermSets.forEach(([id, key, getter]) => {
+      const el = $(id);
+      if (!el) return;
+      el.addEventListener('change', async () => {
+        const val = getter(el);
+        await apiCall('thermal_set', { key, val });
+        showToast(`Thermal ${key} updated`);
+        await Promise.all([loadStats(), loadThermalStatus()]);
+      });
+    });
+
+    $('btn-thermal-goto-apps').addEventListener('click', () => {
+      switchTab('apps');
+      document.querySelectorAll('#tab-apps .filter-chip').forEach((c) => {
+        c.classList.toggle('active', c.dataset.filter === 'thermal');
+      });
+      state.pkgFilter = 'thermal';
+      if (state.pkgLoaded) renderAppList();
+      else loadPackages();
+    });
+
+    // Sub-page: App Settings
+    $('btn-appset-info').addEventListener('click', () => {
+      const pkg = state.activeAppPkg || '';
+      const safety = getPackageSafety(pkg, state.activeAppIsSys);
+      openModal({
+        title: 'Package Safety Classification',
+        html: `
+          <p><strong>Package:</strong> <span class="mono">${escapeHtml(pkg)}</span></p>
+          <p><strong>Safety Tier:</strong> ${safety.label} (${state.activeAppIsSys ? 'System Partition' : 'User Installed'})</p>
+          <p>${safety.level === 'critical'
+            ? 'Core Android runtime package. Freezing or removing may cause bootloops or UI crashes.'
+            : safety.level === 'caution'
+              ? 'Important system/service component. Test carefully after disabling.'
+              : 'Safe for standard per-app tuning, freezing, or debloating.'}</p>
+        `,
+        actions: [{ label: 'Close', variant: 'primary' }]
+      });
+    });
+
+    $('sw-appset-thermal').addEventListener('change', async (e) => {
+      const pkg = state.activeAppPkg;
+      if (!pkg) return;
+      const op = e.target.checked ? 'add' : 'remove';
+      await apiCall('thermal_app', { op, pkg });
+      showToast(e.target.checked ? `Added ${pkg} to Auto Thermal` : `Removed ${pkg} from Auto Thermal`);
+      await Promise.all([loadThermalStatus(), loadStats()]);
+    });
+
+    $('appset-therm-zone').addEventListener('change', (e) => {
+      $('appset-therm-policy').disabled = e.target.value === 'kill';
+    });
+    $('appset-therm-agg').addEventListener('change', (e) => {
+      $('appset-therm-hal-wrap').hidden = !e.target.checked;
+    });
+    $('btn-appset-therm-save').addEventListener('click', async () => {
+      const pkg = state.activeAppPkg;
+      if (!pkg) return;
+      if (!state.thermal.apps.includes(pkg)) {
+        await apiCall('thermal_app', { op: 'add', pkg });
+      }
+      await apiCall('thermal_app', {
+        op: 'config',
+        pkg,
+        agg: $('appset-therm-agg').checked ? '1' : '0',
+        policy: $('appset-therm-policy').value || 'stepwise',
+        zone: $('appset-therm-zone').value || 'spoof',
+        hal: $('appset-therm-hal').checked ? '1' : '0'
+      });
+      showToast('Per-app thermal override saved');
+      await loadThermalStatus();
+    });
+    $('btn-appset-therm-reset').addEventListener('click', async () => {
+      const pkg = state.activeAppPkg;
+      if (!pkg) return;
+      await apiCall('thermal_app', { op: 'clear', pkg });
+      showToast('Reset to global thermal rules');
+      await loadThermalStatus();
+    });
+
+    $('sw-appset-whitelist').addEventListener('change', async (e) => {
+      const pkg = state.activeAppPkg;
+      if (!pkg) return;
+      const action = e.target.checked ? 'whitelist_add' : 'whitelist_remove';
+      await apiCall(action, { pkg });
+      await loadWhitelist();
+      showToast(e.target.checked ? `Whitelisted ${pkg}` : `Un-whitelisted ${pkg}`);
+    });
+
+    document.querySelectorAll('#appset-lod-pills .seg-opt').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        const pkg = state.activeAppPkg;
+        if (!pkg) return;
+        const level = btn.dataset.level;
+        const isOff = level === '0';
+        const res = await apiCall('lod_toggle', {
+          mode: isOff ? 'disable' : 'enable',
+          target: pkg,
+          level
+        });
+        logConsole(res.output || `Pixel LOD (${pkg}): ${isOff ? 'Default' : '+' + level}`, false);
+        showToast(isOff ? `LOD cleared for ${pkg}` : `LOD +${level} set for ${pkg}`);
+        await Promise.all([loadLodStatus(), loadStats()]);
+        if (state.pkgLoaded) renderAppList();
+      });
+    });
+
+    $('sw-appset-freeze').addEventListener('change', async (e) => {
+      const pkg = state.activeAppPkg;
+      if (!pkg) return;
+      const wantFreeze = e.target.checked;
+      const safety = getPackageSafety(pkg, state.activeAppIsSys);
+
+      const execFreeze = async () => {
+        const action = wantFreeze ? 'freeze' : 'unfreeze';
+        const res = await apiCall(action, { pkg, user: state.selectedUser });
+        logConsole(res.output || `${action} ${pkg}`, false);
+        showToast(wantFreeze ? `Frozen ${pkg}` : `Unfrozen ${pkg}`);
+        await loadPackages();
+        renderAppSettingsSubpage();
+      };
+
+      if (wantFreeze && safety.level === 'critical') {
+        e.target.checked = false;
+        openModal({
+          title: 'Critical System Package',
+          html: `<p><strong class="mono">${escapeHtml(pkg)}</strong> is marked Critical. Freezing it may break system stability or cause a bootloop. Proceed anyway?</p>`,
+          actions: [
+            { label: 'Cancel', variant: 'secondary' },
+            { label: 'Freeze Anyway', variant: 'danger', onClick: (c) => { c(); execFreeze(); } }
+          ]
+        });
+        return;
+      }
+      await execFreeze();
+    });
+
+    $('btn-appset-debloat').addEventListener('click', async () => {
+      const pkg = state.activeAppPkg;
+      if (!pkg) return;
+      const isRemoved = state.pkgs.removed.has(pkg);
+      const mode = $('appset-debloat-mode').value || 'systemless';
+
+      if (isRemoved) {
+        const res = await apiCall('restore', { pkg, user: state.selectedUser });
+        logConsole(res.output || `Restored ${pkg}`, false);
+        showToast(`Restored ${pkg}`);
+        await loadPackages();
+        renderAppSettingsSubpage();
+        return;
+      }
+
+      const safety = getPackageSafety(pkg, state.activeAppIsSys);
+      openModal({
+        title: safety.level === 'critical' ? 'Danger: Critical Package' : 'Remove Package?',
+        html: `
+          <p>Package: <strong class="mono">${escapeHtml(pkg)}</strong></p>
+          <p>Method: ${mode === 'systemless' ? 'Systemless .replace + PM Uninstall' : 'PM Uninstall Only'} (User: ${escapeHtml(state.selectedUser)})</p>
+          ${safety.level === 'critical' ? '<p class="danger-text">Warning: Removing Critical system packages can prevent Android from booting.</p>' : ''}
+        `,
+        actions: [
+          { label: 'Cancel', variant: 'secondary' },
+          {
+            label: 'Confirm Remove',
+            variant: 'danger',
+            onClick: async (close) => {
+              close();
+              const res = await apiCall('remove', { pkg, user: state.selectedUser, mode });
+              logConsole(res.output || `Removed ${pkg}`, false);
+              showToast(`Removed ${pkg}`);
+              await loadPackages();
+              renderAppSettingsSubpage();
+            }
+          }
+        ]
+      });
+    });
+
+    // Settings Tab
+    $('btn-settings-console').addEventListener('click', () => openSubpage('sub-logs'));
+    $('settings-open-personalization').addEventListener('click', () => openSubpage('sub-personalization'));
+    $('settings-open-whitelist').addEventListener('click', openWhitelistModal);
+    $('settings-open-logs').addEventListener('click', () => openSubpage('sub-logs'));
+    $('settings-open-about').addEventListener('click', () => openSubpage('sub-about'));
+    $('btn-settings-clear-logs').addEventListener('click', () => {
+      openModal({
+        title: 'Clear Module Logs?',
+        html: '<p>All log files in <code>/data/adb/darkniusx/run/</code> will be truncated to empty.</p>',
+        actions: [
+          { label: 'Cancel', variant: 'secondary' },
+          {
+            label: 'Clear Logs',
+            variant: 'danger',
+            onClick: async (close) => {
+              close();
+              const res = await apiCall('clear_logs');
+              showToast(res.output || 'Logs cleared');
+            }
+          }
+        ]
+      });
+    });
+
+    // Sub-page: Personalization
+    document.querySelectorAll('#pers-engine-seg .seg-opt').forEach((b) => {
+      b.addEventListener('click', () => {
+        pers.engine = b.dataset.engine;
+        savePersonalization();
+        syncPersonalizationDOM();
+      });
+    });
+    document.querySelectorAll('#pers-seed-grid .swatch-card').forEach((b) => {
+      b.addEventListener('click', () => {
+        pers.seed = b.dataset.seed;
+        savePersonalization();
+        syncPersonalizationDOM();
+      });
+    });
+    document.querySelectorAll('#pers-theme-modes .mode-opt').forEach((b) => {
+      b.addEventListener('click', () => {
+        pers.theme = b.dataset.theme;
+        savePersonalization();
+        syncPersonalizationDOM();
+      });
+    });
+    document.querySelectorAll('#pers-roundness .seg-opt').forEach((b) => {
+      b.addEventListener('click', () => {
+        pers.roundness = b.dataset.roundness;
+        savePersonalization();
+        syncPersonalizationDOM();
+      });
+    });
+    document.querySelectorAll('#pers-nav-labels .seg-opt').forEach((b) => {
+      b.addEventListener('click', () => {
+        pers.navLabels = b.dataset.labels;
+        savePersonalization();
+        syncPersonalizationDOM();
+      });
+    });
+
+    $('pers-accent-intensity').addEventListener('input', (e) => {
+      pers.accentIntensity = Number(e.target.value);
+      savePersonalization();
+      syncPersonalizationDOM();
+    });
+    $('pers-text-size').addEventListener('input', (e) => {
+      pers.textScale = Number(e.target.value);
+      savePersonalization();
+      syncPersonalizationDOM();
+    });
+    $('pers-nav-corners').addEventListener('input', (e) => {
+      pers.navCorners = Number(e.target.value);
+      savePersonalization();
+      syncPersonalizationDOM();
+    });
+    $('pers-nav-size').addEventListener('input', (e) => {
+      pers.navSize = Number(e.target.value);
+      savePersonalization();
+      syncPersonalizationDOM();
+    });
+    $('pers-gradient-opacity').addEventListener('input', (e) => {
+      pers.gradientOpacity = Number(e.target.value);
+      savePersonalization();
+      syncPersonalizationDOM();
+    });
+
+    $('sw-pers-vibrant').addEventListener('change', (e) => {
+      pers.navVibrant = e.target.checked;
+      savePersonalization();
+      syncPersonalizationDOM();
+    });
+    $('sw-pers-banner').addEventListener('change', (e) => {
+      pers.bannerEnabled = e.target.checked;
+      savePersonalization();
+      syncPersonalizationDOM();
+    });
+    $('sw-pers-frosted').addEventListener('change', (e) => {
+      pers.frosted = e.target.checked;
+      savePersonalization();
+      syncPersonalizationDOM();
+    });
+    $('sw-pers-motion').addEventListener('change', (e) => {
+      pers.scrollAnim = e.target.checked;
+      savePersonalization();
+      syncPersonalizationDOM();
+    });
+
+    $('btn-pers-pick-banner').addEventListener('click', () => $('pers-banner-file').click());
+    $('pers-banner-file').addEventListener('change', (e) => {
+      const f = e.target.files && e.target.files[0];
+      readBannerImageFile(f);
+      e.target.value = '';
+    });
+    $('btn-pers-default-banner').addEventListener('click', () => {
+      pers.bannerCustomDataUrl = '';
+      pers.bannerEnabled = true;
+      savePersonalization();
+      syncPersonalizationDOM();
+      showToast('Restored default DarkniusX banner');
+    });
+
+    document.querySelectorAll('.reset-icon-btn[data-reset]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const k = btn.dataset.reset;
+        if (k in PERS_DEFAULTS) {
+          pers[k] = PERS_DEFAULTS[k];
+          savePersonalization();
+          syncPersonalizationDOM();
+          showToast('Reset to default');
+        }
+      });
+    });
+
+    // Sub-page: About
+    $('btn-about-license').addEventListener('click', () => {
+      openModal({
+        title: 'MIT License',
+        html: `
+          <pre class="terminal-pre" style="max-height:260px;background:var(--surface-2);border-radius:12px;">MIT License
+
+Copyright (c) 2026 Raffxzr
+
+Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation files (the "Software"), to deal in the Software without restriction, including without limitation the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit persons to whom the Software is furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED.</pre>
+        `,
+        actions: [{ label: 'Close', variant: 'primary' }]
+      });
+    });
+    $('btn-about-thirdparty').addEventListener('click', () => {
+      openModal({
+        title: 'Third-Party Modules & Credits',
+        html: `
+          <div class="segmented-stack">
+            <div class="seg-row"><span class="row-copy"><span class="row-title">Licking-Thermal</span><span class="row-sub">fuckyoustan · Thermal throttling killer engine</span></span></div>
+            <div class="seg-row"><span class="row-copy"><span class="row-title">Cleaner &amp; Flush Reborn</span><span class="row-sub">taamarin &amp; @WeAreRavenS · Cache &amp; RAM flush base</span></span></div>
+            <div class="seg-row"><span class="row-copy"><span class="row-title">Extreme &amp; Universal GMS Doze</span><span class="row-sub">Skyghost090 &amp; gloeyisk · GMS Doze XML patchbase</span></span></div>
+          </div>
+        `,
+        actions: [{ label: 'Close', variant: 'primary' }]
+      });
+    });
+
+    // Sub-page: Logs
+    $('btn-refresh-logs').addEventListener('click', async () => {
+      showToast('Refreshing logs...');
+      await loadLogs();
+    });
+    $('btn-clear-logs').addEventListener('click', async () => {
+      const res = await apiCall('clear_logs');
+      showToast(res.output || 'All module logs cleared');
+      await loadLogs();
+    });
+    $('btn-clear-live-term').addEventListener('click', () => {
+      $('live-console-output').textContent = `[${nowTime()}] Console cleared.`;
+    });
+  }
+
+  /* Entry point */
+  function init() {
+    syncPersonalizationDOM();
+    bindEvents();
     loadStats();
     loadThermalStatus();
+    loadLodStatus();
     loadWhitelist();
     loadCleanerConfig();
-  });
+  }
+
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', init);
+  } else {
+    init();
+  }
 })();

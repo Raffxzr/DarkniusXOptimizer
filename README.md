@@ -11,7 +11,7 @@ System maintenance and performance module for Magisk, KernelSU, and APatch.
 
 ## Features
 
-- **Pixel LOD Scaler (Grafik MC)**: Sets ANGLE `ForceTextureLodOffset4` per package or globally.
+- **Pixel LOD Scaler**: Sets ANGLE `ForceTextureLodOffset1..4` (`+1` to `+4`) per package or globally.
 - **Darknius Thermal Killer**: Disables vendor thermal daemons and thermal zone limits, with Auto (per-app) or Static mode, zone spoofing/kill, policy selection, kernel panic disable, and fast charge bypass.
 - **GMS Doze & Deep Sleep**: Patches Google Play Services sysconfig XMLs (Android 10-17+) and runs a screen-off `deviceidle` daemon.
 - **Storage Fstrim**: Trims `/data`, `/cache`, `/system`, `/vendor`, and `/product` partitions.
@@ -26,7 +26,7 @@ System maintenance and performance module for Magisk, KernelSU, and APatch.
 | Feature | Command | Notes |
 | :--- | :--- | :--- |
 | Main help | `su -c darknius` (or `dx`) | Command overview and status |
-| Pixel LOD | `su -c darknius-lod enable [pkg\|all]` | Enable LOD offset +4; `disable` to revert |
+| Pixel LOD | `su -c darknius-lod enable [pkg\|all] [1..4]` | Enable LOD offset `+1` to `+4`; `disable` to revert |
 | Thermal Killer | `su -c darknius-thermal enable\|disable` | Switch thermal killer on/off (`set` / `status` available) |
 | Fstrim | `su -c darknius-fstrim` | Trim mounted partitions |
 | Kernel VM | `su -c darknius-vm <gaming\|balance\|multitasking>` | Apply VM preset |

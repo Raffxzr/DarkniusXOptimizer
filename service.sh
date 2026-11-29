@@ -36,9 +36,10 @@ MODDIR=${0%/*}
     /system/bin/darknius-thermal boot >/dev/null 2>&1 &
   fi
 
-  # 6. Restore Pixel LOD Scaler (Grafik MC) if previously active
+  # 6. Restore Pixel LOD Scaler if previously active
   if [ -f "/data/adb/darkniusx/config/lod.conf" ] && [ -x "/system/bin/darknius-lod" ]; then
     target=$(cat /data/adb/darkniusx/config/lod.conf 2>/dev/null)
-    /system/bin/darknius-lod enable "$target" >/dev/null 2>&1 &
+    level=$(cat /data/adb/darkniusx/config/lod_level 2>/dev/null || echo "4")
+    /system/bin/darknius-lod enable "$target" "$level" >/dev/null 2>&1 &
   fi
 )&

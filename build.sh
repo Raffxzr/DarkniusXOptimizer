@@ -114,6 +114,7 @@ chmod 0755 "${STAGE_DIR}/cleaner/"*
     -x '*.zip' >/dev/null
 )
 
+ZIP_LIST="$(unzip -Z1 "${OUTPUT}")"
 for required in \
   module.prop \
   "DarkniusX Module.png" \
@@ -134,8 +135,11 @@ for required in \
   system/bin/darknius-webui \
   cleaner/cleaner.service \
   webroot/index.html \
+  webroot/banner.png \
+  webroot/style.css \
+  webroot/app.js \
   webroot/cgi-bin/api.sh; do
-  if ! unzip -Z1 "${OUTPUT}" | grep -qx "${required}"; then
+  if ! printf '%s\n' "${ZIP_LIST}" | grep -qxF "${required}"; then
     echo "error: packaged module is missing ${required}" >&2
     exit 1
   fi
