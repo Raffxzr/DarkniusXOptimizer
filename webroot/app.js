@@ -265,7 +265,7 @@
           device: cleanDeviceName(dev),
           android: r ? `Android ${r}${s ? ' (SDK ' + s + ')' : ''}` : 'Android N/A',
           arch: (abi || '').trim() || 'arm64',
-          mod_ver: `${(modVer || '').trim() || 'v1.7'} (build ${(modVc || '').trim() || '170'})`,
+          mod_ver: `${(modVer || '').trim() || 'v1.8-beta'} (build ${(modVc || '').trim() || '179'})`,
           users: (users || '').trim() || '0:Owner',
           service: svc,
           pid,
@@ -990,7 +990,7 @@
       if ($('info-kernel')) $('info-kernel').textContent = data.kernel || 'Unknown';
       if ($('info-device')) $('info-device').textContent = cleanDeviceName(data.device);
       if ($('info-android')) $('info-android').textContent = data.android || 'Android N/A';
-      if ($('info-modver')) $('info-modver').textContent = data.mod_ver || 'v1.7 (build 170)';
+      if ($('info-modver')) $('info-modver').textContent = data.mod_ver || 'v1.8-beta (build 179)';
       if ($('info-mem')) $('info-mem').textContent = memParsed.text;
       if ($('info-ram-pct')) $('info-ram-pct').textContent = memParsed.disabled ? 'N/A' : `${memParsed.pct}%`;
       if ($('info-ram-bar')) $('info-ram-bar').style.width = `${memParsed.disabled ? 0 : memParsed.pct}%`;
@@ -1000,10 +1000,10 @@
       if ($('info-arch-vm')) $('info-arch-vm').textContent = `${data.arch || 'arm64'} · ${data.vm || 'Balance (60)'}`;
       if ($('info-profiles')) $('info-profiles').textContent = (data.users || '0:Owner').replace(/,/g, ', ');
 
-      if ($('settings-ver-badge')) $('settings-ver-badge').textContent = data.mod_ver || 'v1.7 (170)';
+      if ($('settings-ver-badge')) $('settings-ver-badge').textContent = data.mod_ver || 'v1.8-beta (179)';
       if ($('settings-bridge-val')) $('settings-bridge-val').textContent = `Raffxzr · ${ksu ? 'KernelSU' : 'CGI'} (${rootGranted ? 'Root' : 'Limited'})`;
       if ($('settings-users-val')) $('settings-users-val').textContent = (data.users || '0:Owner').replace(/,/g, ', ');
-      if ($('about-version')) $('about-version').textContent = `Version ${data.mod_ver || 'v1.7 (build 170)'}`;
+      if ($('about-version')) $('about-version').textContent = `Version ${data.mod_ver || 'v1.8-beta (build 179)'}`;
 
       // Thermal & Doze switches on Tweaks tab
       const thermText = data.thermal || 'Stock';

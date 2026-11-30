@@ -125,7 +125,7 @@ case "$action" in
 
     mod_v=$(sed -n 's/^version=//p' "${MODDIR}/module.prop" 2>/dev/null | tr -d '\r\n' | head -n 1)
     mod_vc=$(sed -n 's/^versionCode=//p' "${MODDIR}/module.prop" 2>/dev/null | tr -d '\r\n' | head -n 1)
-    mod_ver="${mod_v:-v1.7} (build ${mod_vc:-170})"
+    mod_ver="${mod_v:-v1.8-beta} (build ${mod_vc:-179})"
 
     users=$(pm list users 2>/dev/null | grep "UserInfo{" | sed -E 's/.*UserInfo\{([0-9]+):([^:]+):.*/\1:\2/' | tr '\n' ',' | sed 's/,$//')
     cleaner_pid=$(ps -ef 2>/dev/null | grep -E "crond -c /data/adb/(darkniusx|raffoptimizer)/run" | grep -v grep | awk '{print $2}' | head -n 1)

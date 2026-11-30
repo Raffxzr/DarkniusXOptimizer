@@ -1,5 +1,22 @@
 # DarkniusX Optimizer Changelog
 
+## [v1.8-beta] - Multi-App Pixel LOD, App Icons & WebUI Polish
+
+### Added
+- Added real Android application icons in `App list`, `App settings`, and `Pixel LOD` pickers via KernelSU `ksu://icon/<package>` with monogram fallbacks outside KernelSU WebView.
+- Added native application label resolution (`window.ksu.getPackagesInfo` / `$packageManager.getApplicationLabel`) and improved package-name formatting (skipping `.global` / region suffixes) so titles like **Wuthering Waves** appear clearly.
+- Added multi-app selection for `Pixel LOD Scaler` (`darknius-lod`), syncing comma-separated packages and matching ANGLE driver selections across both WebUI and reboot persistence in `service.sh`.
+
+### Changed
+- Upgraded top headers to sticky collapsible bars with enlarged dynamic titles (`DarkniusX`, `App list`, `Tweaks`, `Settings`), removed the circular `DX` logo chip, and added modern tab/subpage animations.
+- Refined `Home` to show real `Root Access: Granted / Not Granted` status, separated `RAM usage` and `ZRAM usage` tiles with progress bars, deduplicated device names, and removed the redundant quick-tile row.
+- Inlined the `About` section directly inside `Settings`, removed legacy preview mini-tiles and the Settings whitelist shortcut row, and replaced Tweaks quick-target pills with the searchable multi-select card.
+
+### Fixed
+- Fixed text-wrapping splits on URLs, package identifiers, metadata rows, and paired Tweaks action tiles (`Run Fstrim`, `Clean Cache`).
+
+---
+
 ## [v1.7] - Monochrome Material Expressive WebUI
 
 ### Changed

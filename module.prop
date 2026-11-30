@@ -1,7 +1,7 @@
 id=DarkniusXOptimizer
 name=DarkniusX Optimizer
-version=v1.7
-versionCode=170
+version=v1.8-beta
+versionCode=179
 author=Raffxzr
 description=Android performance & maintenance module: Pixel LOD Scaler (+1 to +4), Thermal Killer, GMS Doze, Fstrim, VM Tuner, RAM Flusher, Cache Cleaner, and WebUI.
 updateJson=https://raw.githubusercontent.com/Raffxzr/DarkniusXOptimizer/main/update.json
