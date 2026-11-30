@@ -36,7 +36,7 @@
     <!-- Home view -->
     <section id="tab-home" class="view-page active" aria-labelledby="home-title">
       <header class="top-bar">
-        <div class="brand-chip" aria-hidden="true">DX</div>
+        <span class="top-bar-mini-title" aria-hidden="true">DarkniusX</span>
         <div class="top-bar-actions">
           <button id="btn-home-refresh" class="icon-circle-btn" type="button" aria-label="Refresh status and device telemetry">
             <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -46,7 +46,9 @@
         </div>
       </header>
 
-      <h1 id="home-title" class="page-display-title">DarkniusX</h1>
+      <div class="display-title-wrap">
+        <h1 id="home-title" class="page-display-title">DarkniusX</h1>
+      </div>
 
       <section id="home-hero-banner" class="hero-banner-card" aria-label="Daemon Status">
         <img id="home-banner-img" class="hero-banner-media" src="banner.png" alt="DarkniusX Optimizer" width="1024" height="571" fetchpriority="high" />
@@ -57,38 +59,12 @@
             <span id="home-service-state">Checking...</span>
           </span>
           <span id="home-pid-chip" class="status-pill mono">PID: --</span>
-          <span id="home-bridge-chip" class="status-pill subtle">Bridge</span>
+          <span id="home-root-chip" class="status-pill subtle">Root Access: Checking...</span>
         </div>
       </section>
 
-      <section class="quick-tiles-grid" aria-label="Quick Overview">
-        <button id="home-tile-kernel" class="quick-tile" type="button">
-          <div class="quick-tile-visual neutral">
-            <svg viewBox="0 0 24 24" width="22" height="22" fill="currentColor" aria-hidden="true">
-              <path d="M9 2v2h2V2H9zm4 0v2h2V2h-2zM9 20v2h2v-2H9zm4 0v2h2v-2h-2zM2 9v2h2V9H2zm0 4v2h2v-2H2zm18-4v2h2V9h-2zm0 4v2h2v-2h-2zM6 6h12v12H6V6zm3 3v6h6V9H9z"/>
-            </svg>
-          </div>
-          <div class="quick-tile-copy">
-            <span class="quick-tile-title">Current profile</span>
-            <span id="home-vm-label" class="quick-tile-sub">Balance (60)</span>
-          </div>
-        </button>
-
-        <button id="home-tile-root" class="quick-tile" type="button">
-          <div id="home-root-visual" class="quick-tile-visual active-green">
-            <svg viewBox="0 0 24 24" width="22" height="22" fill="currentColor" aria-hidden="true">
-              <path d="M12 2L4 5v6.09c0 5.05 3.41 9.76 8 10.91 4.59-1.15 8-5.86 8-10.91V5l-8-3zm-1.5 14l-4-4 1.41-1.41L10.5 13.17l5.59-5.59L17.5 9l-7 7z"/>
-            </svg>
-          </div>
-          <div class="quick-tile-copy">
-            <span class="quick-tile-title">Root access</span>
-            <span id="home-root-label" class="quick-tile-sub ok">Checking...</span>
-          </div>
-        </button>
-      </section>
-
       <section class="expressive-card" aria-label="Device and system information">
-        <button id="btn-device-accordion" class="accordion-header" type="button" aria-expanded="true" aria-controls="device-info-grid">
+        <button id="btn-device-accordion" class="accordion-header" type="button" aria-expanded="true" aria-controls="device-info-collapse">
           <span class="accordion-title-group">
             <svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor" aria-hidden="true">
               <path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm1 15h-2v-6h2v6zm0-8h-2V7h2v2z"/>
@@ -100,30 +76,54 @@
           </svg>
         </button>
 
-        <div id="device-info-grid" class="metrics-subgrid">
-          <div class="metric-tile">
-            <span class="metric-label">Kernel version</span>
-            <span id="info-kernel" class="metric-val mono">--</span>
-          </div>
-          <div class="metric-tile">
-            <span class="metric-label">Device name</span>
-            <span id="info-device" class="metric-val">--</span>
-          </div>
-          <div class="metric-tile">
-            <span class="metric-label">Android version</span>
-            <span id="info-android" class="metric-val">--</span>
-          </div>
-          <div class="metric-tile">
-            <span class="metric-label">DarkniusX version</span>
-            <span id="info-modver" class="metric-val">v1.7 (170)</span>
-          </div>
-          <div class="metric-tile">
-            <span class="metric-label">RAM &amp; ZRAM usage</span>
-            <span id="info-mem" class="metric-val">--</span>
-          </div>
-          <div class="metric-tile">
-            <span class="metric-label">Arch &amp; Profiles</span>
-            <span id="info-profiles" class="metric-val">--</span>
+        <div id="device-info-collapse" class="accordion-collapse">
+          <div class="accordion-collapse-inner">
+            <div id="device-info-grid" class="metrics-subgrid">
+              <div class="metric-tile wide">
+                <span class="metric-label">Kernel version</span>
+                <span id="info-kernel" class="metric-val mono">--</span>
+              </div>
+              <div class="metric-tile">
+                <span class="metric-label">Device name</span>
+                <span id="info-device" class="metric-val">--</span>
+              </div>
+              <div class="metric-tile">
+                <span class="metric-label">Android version</span>
+                <span id="info-android" class="metric-val">--</span>
+              </div>
+              <div class="metric-tile">
+                <div class="metric-head">
+                  <span class="metric-label">RAM usage</span>
+                  <span id="info-ram-pct" class="metric-pct mono">0%</span>
+                </div>
+                <span id="info-mem" class="metric-val">--</span>
+                <div class="usage-track" aria-hidden="true">
+                  <span id="info-ram-bar" class="usage-fill"></span>
+                </div>
+              </div>
+              <div class="metric-tile">
+                <div class="metric-head">
+                  <span class="metric-label">ZRAM usage</span>
+                  <span id="info-zram-pct" class="metric-pct mono">0%</span>
+                </div>
+                <span id="info-zram" class="metric-val">--</span>
+                <div class="usage-track" aria-hidden="true">
+                  <span id="info-zram-bar" class="usage-fill"></span>
+                </div>
+              </div>
+              <div class="metric-tile">
+                <span class="metric-label">DarkniusX version</span>
+                <span id="info-modver" class="metric-val">v1.7 (build 170)</span>
+              </div>
+              <div class="metric-tile">
+                <span class="metric-label">Arch &amp; VM Profile</span>
+                <span id="info-arch-vm" class="metric-val">--</span>
+              </div>
+              <div class="metric-tile wide">
+                <span class="metric-label">Active Android profiles</span>
+                <span id="info-profiles" class="metric-val mono">--</span>
+              </div>
+            </div>
           </div>
         </div>
       </section>
@@ -136,7 +136,7 @@
         </span>
         <span class="row-copy">
           <span class="row-title">About DarkniusX</span>
-          <span class="row-sub">Source code, MIT license, changelog &amp; module credits</span>
+          <span class="row-sub">Open inline license, repository &amp; credits inside Settings</span>
         </span>
         <svg class="row-chevron" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
           <path d="M9 6l6 6-6 6"/>
@@ -147,7 +147,7 @@
     <!-- App list view -->
     <section id="tab-apps" class="view-page" aria-labelledby="apps-title" hidden>
       <header class="top-bar">
-        <div class="brand-chip" aria-hidden="true">DX</div>
+        <span class="top-bar-mini-title" aria-hidden="true">App list</span>
         <div class="top-bar-actions">
           <button id="btn-apps-search-toggle" class="icon-circle-btn" type="button" aria-label="Search packages" aria-expanded="false" aria-controls="apps-search-wrap">
             <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -167,11 +167,13 @@
         </div>
       </header>
 
-      <h2 id="apps-title" class="page-display-title">App list</h2>
+      <div class="display-title-wrap">
+        <h2 id="apps-title" class="page-display-title">App list</h2>
+      </div>
 
       <div id="apps-search-wrap" class="search-drawer" hidden>
         <label for="apps-search-input" class="sr-only">Filter installed packages</label>
-        <input id="apps-search-input" class="expressive-input" type="search" placeholder="Search package name (e.g., mobile.legends, freefire)..." />
+        <input id="apps-search-input" class="expressive-input" type="search" placeholder="Search app name or package ID..." />
       </div>
 
       <div class="apps-toolbar">
@@ -206,7 +208,7 @@
     <!-- Tweaks view -->
     <section id="tab-tweaks" class="view-page" aria-labelledby="tweaks-title" hidden>
       <header class="top-bar">
-        <div class="brand-chip" aria-hidden="true">DX</div>
+        <span class="top-bar-mini-title" aria-hidden="true">Tweaks</span>
         <div class="top-bar-actions">
           <button id="btn-tweaks-console" class="icon-circle-btn" type="button" aria-label="Open live execution console and logs">
             <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -216,7 +218,9 @@
         </div>
       </header>
 
-      <h2 id="tweaks-title" class="page-display-title">Tweaks</h2>
+      <div class="display-title-wrap">
+        <h2 id="tweaks-title" class="page-display-title">Tweaks</h2>
+      </div>
 
       <div class="notice-card">
         <svg viewBox="0 0 24 24" width="17" height="17" fill="currentColor" aria-hidden="true">
@@ -237,25 +241,27 @@
             </span>
             <div class="row-copy">
               <span class="row-title">Pixel LOD Scaler</span>
-              <span id="tweaks-lod-target-sub" class="row-sub">ANGLE texture LOD offset (+1 to +4)</span>
+              <span id="tweaks-lod-target-sub" class="row-sub">Per-app or global ANGLE texture LOD</span>
             </div>
           </div>
           <span id="stat-lod-badge" class="tonal-pill">Disabled</span>
         </div>
 
-        <div class="lod-target-bar">
-          <label for="tweaks-lod-target" class="sr-only">LOD target package</label>
-          <select id="tweaks-lod-target" class="compact-select full">
-            <option value="all">Target: All Apps (Global)</option>
-            <option value="com.dts.freefireth">Free Fire (com.dts.freefireth)</option>
-            <option value="com.dts.freefiremax">Free Fire MAX (com.dts.freefiremax)</option>
-            <option value="com.mobile.legends">Mobile Legends (com.mobile.legends)</option>
-            <option value="com.tencent.ig">PUBG Mobile (com.tencent.ig)</option>
-            <option value="com.pubg.imobile">BGMI (com.pubg.imobile)</option>
-            <option value="custom">Custom Package...</option>
-          </select>
-        </div>
-        <input id="tweaks-lod-custom" class="expressive-input" type="text" placeholder="Package ID (e.g., com.dts.freefireth)" hidden />
+        <button id="tweaks-lod-picker-btn" class="lod-selected-card" type="button" aria-label="Select one or more applications for Pixel LOD Scaler">
+          <span id="tweaks-lod-avatar-single" class="app-avatar sm" aria-hidden="true">
+            <img id="tweaks-lod-icon-img" class="app-icon-img" width="40" height="40" alt="" hidden />
+            <span id="tweaks-lod-monogram" class="app-mono-text">ALL</span>
+          </span>
+          <span id="tweaks-lod-avatar-stack" class="lod-avatar-stack" aria-hidden="true" hidden></span>
+          <span class="row-copy">
+            <span id="tweaks-lod-target-name" class="row-title">All Apps (Global)</span>
+            <span id="tweaks-lod-target-pkg" class="row-sub mono">Apply globally to all apps</span>
+          </span>
+          <span id="tweaks-lod-picker-pill" class="tonal-pill" hidden>2 Apps</span>
+          <svg class="row-chevron" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M9 6l6 6-6 6"/>
+          </svg>
+        </button>
 
         <div id="tweaks-lod-levels" class="segmented-pill-strip" role="group" aria-label="Global Pixel LOD offset">
           <button class="seg-opt active" type="button" data-level="0">Off</button>
@@ -290,7 +296,7 @@
           </span>
           <div class="row-copy">
             <span class="row-title">RAM Flush (Reborn)</span>
-            <span id="tweaks-flush-sub" class="row-sub">Free background memory · 0 whitelisted</span>
+            <span id="tweaks-flush-sub" class="row-sub">0 whitelisted</span>
           </div>
           <div class="row-cta-pair">
             <button id="btn-tweaks-flush-safe" class="pill-btn primary compact" type="button">Flush Safe</button>
@@ -310,9 +316,9 @@
               <path d="M4 6h16v4H4V6zm0 8h16v4H4v-4zm2-7v2h2V7H6zm0 8v2h2v-2H6z"/>
             </svg>
           </span>
-          <span class="quick-tile-copy">
-            <span class="quick-tile-title">Run Fstrim</span>
-            <span class="quick-tile-sub">/data, /cache, /system</span>
+          <span class="row-copy">
+            <span class="row-title">Run Fstrim</span>
+            <span class="row-sub"><span class="nowrap">/data</span>, <span class="nowrap">/cache</span>, <span class="nowrap">/system</span></span>
           </span>
         </button>
 
@@ -322,9 +328,9 @@
               <path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm0 16c-3.31 0-6-2.69-6-6s2.69-6 6-6 6 2.69 6 6-2.69 6-6 6zm.5-10H11v5l4.2 2.5.8-1.2-3.5-2.1V8z"/>
             </svg>
           </span>
-          <span class="quick-tile-copy">
-            <span class="quick-tile-title">Clean Cache Now</span>
-            <span id="tweaks-clean-sub" class="quick-tile-sub">1 GB · Cron 6h</span>
+          <span class="row-copy">
+            <span class="row-title">Clean Cache</span>
+            <span id="tweaks-clean-sub" class="row-sub">1 GB · Cron 6h</span>
           </span>
         </button>
       </div>
@@ -377,7 +383,7 @@
     <!-- Settings view -->
     <section id="tab-settings" class="view-page" aria-labelledby="settings-title" hidden>
       <header class="top-bar">
-        <div class="brand-chip" aria-hidden="true">DX</div>
+        <span class="top-bar-mini-title" aria-hidden="true">Settings</span>
         <div class="top-bar-actions">
           <button id="btn-settings-console" class="icon-circle-btn" type="button" aria-label="Open module logs">
             <svg viewBox="0 0 24 24" width="17" height="17" fill="currentColor" aria-hidden="true">
@@ -387,16 +393,14 @@
         </div>
       </header>
 
-      <h2 id="settings-title" class="page-display-title">Settings</h2>
+      <div class="display-title-wrap">
+        <h2 id="settings-title" class="page-display-title">Settings</h2>
+      </div>
 
       <section class="showcase-card" aria-label="Module Showcase">
         <div class="showcase-preview-box">
           <div class="showcase-banner-wrap">
             <img id="settings-banner-img" src="banner.png" alt="DarkniusX Module Preview" width="1024" height="571" />
-          </div>
-          <div class="showcase-mini-tiles" aria-hidden="true">
-            <span></span>
-            <span class="green"></span>
           </div>
           <span id="settings-ver-badge" class="showcase-ver-pill mono">v1.7 (170)</span>
         </div>
@@ -407,8 +411,8 @@
             <dd>DarkniusX Optimizer</dd>
           </div>
           <div class="meta-pair">
-            <dt>Developer &amp; Bridge</dt>
-            <dd id="settings-bridge-val">Raffxzr · Detecting...</dd>
+            <dt>Developer &amp; Access</dt>
+            <dd id="settings-bridge-val">Raffxzr · Checking...</dd>
           </div>
           <div class="meta-pair">
             <dt>Detected Profiles</dt>
@@ -432,19 +436,9 @@
         </svg>
       </button>
 
-      <h3 class="section-heading">Bridge, Console &amp; Maintenance</h3>
+      <h3 class="section-heading">Console &amp; Maintenance</h3>
 
       <div class="segmented-stack">
-        <button id="settings-open-whitelist" class="seg-row interactive" type="button">
-          <div class="row-copy">
-            <span class="row-title">Flush RAM Protected Whitelist</span>
-            <span id="settings-wl-sub" class="row-sub">Manage background apps protected from flush</span>
-          </div>
-          <svg class="row-chevron" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <path d="M9 6l6 6-6 6"/>
-          </svg>
-        </button>
-
         <button id="settings-open-logs" class="seg-row interactive" type="button">
           <div class="row-copy">
             <span class="row-title">Live Execution Console &amp; Logs</span>
@@ -466,22 +460,101 @@
         </button>
       </div>
 
-      <h3 class="section-heading">About</h3>
+      <section id="settings-about-section" class="inline-about-wrap" aria-labelledby="about-inline-heading">
+        <h3 id="about-inline-heading" class="section-heading">About</h3>
 
-      <button id="settings-open-about" class="single-action-card" type="button">
-        <span class="row-icon-box" aria-hidden="true">
-          <svg viewBox="0 0 24 24" width="17" height="17" fill="currentColor">
-            <path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm1 15h-2v-6h2v6zm0-8h-2V7h2v2z"/>
-          </svg>
-        </span>
-        <span class="row-copy">
-          <span class="row-title">About DarkniusX</span>
-          <span class="row-sub">Version v1.7 (170) · License, Source &amp; Credits</span>
-        </span>
-        <svg class="row-chevron" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-          <path d="M9 6l6 6-6 6"/>
-        </svg>
-      </button>
+        <div class="about-hero">
+          <h4 class="about-name">DarkniusX Optimizer</h4>
+          <p id="about-version" class="about-ver">Version v1.7 (build 170)</p>
+        </div>
+
+        <div class="about-pill-links">
+          <a class="pill-btn tonal-filled full" href="https://github.com/Raffxzr/DarkniusXOptimizer" target="_blank" rel="noopener noreferrer">
+            <svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor" aria-hidden="true"><path d="M12 2C6.48 2 2 6.48 2 12c0 4.42 2.87 8.17 6.84 9.5.5.08.68-.23.68-.5 0-.23-.01-.86-.01-1.69-2.78.6-3.37-1.14-3.37-1.14-.46-1.16-1.11-1.47-1.11-1.47-.91-.62.07-.6.07-.6 1 .07 1.53 1.03 1.53 1.03.89 1.52 2.34 1.08 2.91.83.09-.65.35-1.09.63-1.34-2.22-.25-4.55-1.11-4.55-4.92 0-1.11.38-2 1.03-2.71-.1-.25-.45-1.29.1-2.64 0 0 .84-.27 2.75 1.02.79-.22 1.65-.33 2.5-.33.85 0 1.71.11 2.5.33 1.91-1.29 2.75-1.02 2.75-1.02.55 1.35.2 2.39.1 2.64.65.71 1.03 1.6 1.03 2.71 0 3.82-2.34 4.66-4.57 4.91.36.31.69.92.69 1.85 0 1.34-.01 2.42-.01 2.74 0 .27.18.59.69.5A10.02 10.02 0 0 0 22 12c0-5.52-4.48-10-10-10z"/></svg>
+            <span>GitHub Repository</span>
+          </a>
+          <a class="pill-btn outlined full" href="https://github.com/Raffxzr/DarkniusXOptimizer/releases" target="_blank" rel="noopener noreferrer">
+            <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round" aria-hidden="true"><path d="M12 2l2.5 7H21l-5.3 4 2 7-5.7-4-5.7 4 2-7L3 9h6.5L12 2z"/></svg>
+            <span>Latest Releases</span>
+          </a>
+        </div>
+
+        <h4 class="section-heading">Open source</h4>
+        <div class="segmented-stack">
+          <button id="btn-about-license" class="seg-row interactive" type="button">
+            <span class="row-icon-box" aria-hidden="true">
+              <svg viewBox="0 0 24 24" width="15" height="15" fill="currentColor"><path d="M14 2H6c-1.1 0-2 .9-2 2v16c0 1.1.9 2 2 2h12c1.1 0 2-.9 2-2V8l-6-6z"/></svg>
+            </span>
+            <span class="row-copy">
+              <span class="row-title">Licenses</span>
+              <span class="row-sub">MIT License · Copyright (c) 2026 Raffxzr</span>
+            </span>
+            <svg class="row-chevron" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg>
+          </button>
+
+          <button id="btn-about-thirdparty" class="seg-row interactive" type="button">
+            <span class="row-icon-box" aria-hidden="true">
+              <svg viewBox="0 0 24 24" width="15" height="15" fill="currentColor"><path d="M4 6h16v2H4V6zm0 5h16v2H4v-2zm0 5h10v2H4v-2z"/></svg>
+            </span>
+            <span class="row-copy">
+              <span class="row-title">Third-Party Modules &amp; Scripts</span>
+              <span class="row-sub">Licking-Thermal, Extreme-GMS-Doze, taamarin</span>
+            </span>
+            <svg class="row-chevron" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg>
+          </button>
+
+          <a class="seg-row interactive" href="https://github.com/Raffxzr/DarkniusXOptimizer" target="_blank" rel="noopener noreferrer">
+            <span class="row-icon-box" aria-hidden="true">
+              <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 7l-5 5 5 5M16 7l5 5-5 5M13.5 5l-3 14"/></svg>
+            </span>
+            <span class="row-copy">
+              <span class="row-title">Source code</span>
+              <span class="row-sub mono">github.com/Raffxzr/DarkniusXOptimizer</span>
+            </span>
+            <svg class="row-chevron" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg>
+          </a>
+        </div>
+
+        <h4 class="section-heading">Maintainer</h4>
+        <a class="single-action-card" href="https://github.com/Raffxzr" target="_blank" rel="noopener noreferrer">
+          <span class="circle-monogram" aria-hidden="true">RZ</span>
+          <span class="row-copy">
+            <span class="row-title">Raffxzr</span>
+            <span class="row-sub">Creator &amp; maintainer</span>
+          </span>
+          <svg viewBox="0 0 24 24" width="17" height="17" fill="currentColor" aria-hidden="true"><path d="M12 2C6.48 2 2 6.48 2 12c0 4.42 2.87 8.17 6.84 9.5.5.08.68-.23.68-.5 0-.23-.01-.86-.01-1.69-2.78.6-3.37-1.14-3.37-1.14-.46-1.16-1.11-1.47-1.11-1.47-.91-.62.07-.6.07-.6 1 .07 1.53 1.03 1.53 1.03.89 1.52 2.34 1.08 2.91.83.09-.65.35-1.09.63-1.34-2.22-.25-4.55-1.11-4.55-4.92 0-1.11.38-2 1.03-2.71-.1-.25-.45-1.29.1-2.64 0 0 .84-.27 2.75 1.02.79-.22 1.65-.33 2.5-.33.85 0 1.71.11 2.5.33 1.91-1.29 2.75-1.02 2.75-1.02.55 1.35.2 2.39.1 2.64.65.71 1.03 1.6 1.03 2.71 0 3.82-2.34 4.66-4.57 4.91.36.31.69.92.69 1.85 0 1.34-.01 2.42-.01 2.74 0 .27.18.59.69.5A10.02 10.02 0 0 0 22 12c0-5.52-4.48-10-10-10z"/></svg>
+        </a>
+
+        <h4 class="section-heading">Credits &amp; Upstream Sources</h4>
+        <div class="segmented-stack">
+          <a class="seg-row interactive" href="https://github.com/fuckyoustan/Licking-Thermal/releases" target="_blank" rel="noopener noreferrer">
+            <span class="circle-monogram" aria-hidden="true">LT</span>
+            <span class="row-copy">
+              <span class="row-title">fuckyoustan</span>
+              <span class="row-sub">Licking-Thermal Killer base</span>
+            </span>
+            <svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor" aria-hidden="true"><path d="M12 2C6.48 2 2 6.48 2 12c0 4.42 2.87 8.17 6.84 9.5.5.08.68-.23.68-.5 0-.23-.01-.86-.01-1.69-2.78.6-3.37-1.14-3.37-1.14-.46-1.16-1.11-1.47-1.11-1.47-.91-.62.07-.6.07-.6 1 .07 1.53 1.03 1.53 1.03.89 1.52 2.34 1.08 2.91.83.09-.65.35-1.09.63-1.34-2.22-.25-4.55-1.11-4.55-4.92 0-1.11.38-2 1.03-2.71-.1-.25-.45-1.29.1-2.64 0 0 .84-.27 2.75 1.02.79-.22 1.65-.33 2.5-.33.85 0 1.71.11 2.5.33 1.91-1.29 2.75-1.02 2.75-1.02.55 1.35.2 2.39.1 2.64.65.71 1.03 1.6 1.03 2.71 0 3.82-2.34 4.66-4.57 4.91.36.31.69.92.69 1.85 0 1.34-.01 2.42-.01 2.74 0 .27.18.59.69.5A10.02 10.02 0 0 0 22 12c0-5.52-4.48-10-10-10z"/></svg>
+          </a>
+
+          <a class="seg-row interactive" href="https://github.com/taamarin/cleaner" target="_blank" rel="noopener noreferrer">
+            <span class="circle-monogram" aria-hidden="true">TM</span>
+            <span class="row-copy">
+              <span class="row-title">taamarin &amp; WeAreRavenS</span>
+              <span class="row-sub">Cache cleaner &amp; Flush RAM Reborn</span>
+            </span>
+            <svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor" aria-hidden="true"><path d="M12 2C6.48 2 2 6.48 2 12c0 4.42 2.87 8.17 6.84 9.5.5.08.68-.23.68-.5 0-.23-.01-.86-.01-1.69-2.78.6-3.37-1.14-3.37-1.14-.46-1.16-1.11-1.47-1.11-1.47-.91-.62.07-.6.07-.6 1 .07 1.53 1.03 1.53 1.03.89 1.52 2.34 1.08 2.91.83.09-.65.35-1.09.63-1.34-2.22-.25-4.55-1.11-4.55-4.92 0-1.11.38-2 1.03-2.71-.1-.25-.45-1.29.1-2.64 0 0 .84-.27 2.75 1.02.79-.22 1.65-.33 2.5-.33.85 0 1.71.11 2.5.33 1.91-1.29 2.75-1.02 2.75-1.02.55 1.35.2 2.39.1 2.64.65.71 1.03 1.6 1.03 2.71 0 3.82-2.34 4.66-4.57 4.91.36.31.69.92.69 1.85 0 1.34-.01 2.42-.01 2.74 0 .27.18.59.69.5A10.02 10.02 0 0 0 22 12c0-5.52-4.48-10-10-10z"/></svg>
+          </a>
+
+          <a class="seg-row interactive" href="https://github.com/Skyghost090/Extreme-Gms-Doze" target="_blank" rel="noopener noreferrer">
+            <span class="circle-monogram" aria-hidden="true">GD</span>
+            <span class="row-copy">
+              <span class="row-title">Skyghost090 &amp; gloeyisk</span>
+              <span class="row-sub">Extreme &amp; Universal GMS Doze patch</span>
+            </span>
+            <svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor" aria-hidden="true"><path d="M12 2C6.48 2 2 6.48 2 12c0 4.42 2.87 8.17 6.84 9.5.5.08.68-.23.68-.5 0-.23-.01-.86-.01-1.69-2.78.6-3.37-1.14-3.37-1.14-.46-1.16-1.11-1.47-1.11-1.47-.91-.62.07-.6.07-.6 1 .07 1.53 1.03 1.53 1.03.89 1.52 2.34 1.08 2.91.83.09-.65.35-1.09.63-1.34-2.22-.25-4.55-1.11-4.55-4.92 0-1.11.38-2 1.03-2.71-.1-.25-.45-1.29.1-2.64 0 0 .84-.27 2.75 1.02.79-.22 1.65-.33 2.5-.33.85 0 1.71.11 2.5.33 1.91-1.29 2.75-1.02 2.75-1.02.55 1.35.2 2.39.1 2.64.65.71 1.03 1.6 1.03 2.71 0 3.82-2.34 4.66-4.57 4.91.36.31.69.92.69 1.85 0 1.34-.01 2.42-.01 2.74 0 .27.18.59.69.5A10.02 10.02 0 0 0 22 12c0-5.52-4.48-10-10-10z"/></svg>
+          </a>
+        </div>
+      </section>
     </section>
 
     <!-- App settings sub-page -->
@@ -509,6 +582,7 @@
 
       <div class="appset-hero">
         <div class="appset-icon-frame">
+          <img id="appset-icon-img" class="app-icon-img" width="56" height="56" alt="" hidden />
           <span id="appset-monogram" class="appset-monogram">AP</span>
         </div>
         <h3 id="appset-name" class="appset-pkg-title">Application</h3>
@@ -896,10 +970,6 @@
               <span class="mini-chip">PID</span>
             </div>
           </div>
-          <div class="mini-phone-tiles">
-            <span></span>
-            <span class="green"></span>
-          </div>
           <div class="mini-phone-card"></div>
           <div class="mini-phone-nav">
             <span class="mini-nav-active">Home</span>
@@ -1094,111 +1164,6 @@
             </label>
           </div>
         </div>
-      </div>
-    </section>
-
-    <!-- About sub-page -->
-    <section id="sub-about" class="view-page subpage" aria-labelledby="about-heading" hidden>
-      <header class="subpage-header">
-        <button class="sub-back-btn icon-circle-btn" type="button" aria-label="Back">
-          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <path d="M19 12H5M12 19l-7-7 7-7"/>
-          </svg>
-        </button>
-        <h2 id="about-heading" class="subpage-title">About</h2>
-      </header>
-
-      <div class="about-hero">
-        <div class="about-logo-box">DX</div>
-        <h3 class="about-name">DarkniusX</h3>
-        <p id="about-version" class="about-ver">Version v1.7 (build 170)</p>
-      </div>
-
-      <div class="about-pill-links">
-        <a class="pill-btn tonal-filled full" href="https://github.com/Raffxzr/DarkniusXOptimizer" target="_blank" rel="noopener noreferrer">
-          <svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor" aria-hidden="true"><path d="M12 2C6.48 2 2 6.48 2 12c0 4.42 2.87 8.17 6.84 9.5.5.08.68-.23.68-.5 0-.23-.01-.86-.01-1.69-2.78.6-3.37-1.14-3.37-1.14-.46-1.16-1.11-1.47-1.11-1.47-.91-.62.07-.6.07-.6 1 .07 1.53 1.03 1.53 1.03.89 1.52 2.34 1.08 2.91.83.09-.65.35-1.09.63-1.34-2.22-.25-4.55-1.11-4.55-4.92 0-1.11.38-2 1.03-2.71-.1-.25-.45-1.29.1-2.64 0 0 .84-.27 2.75 1.02.79-.22 1.65-.33 2.5-.33.85 0 1.71.11 2.5.33 1.91-1.29 2.75-1.02 2.75-1.02.55 1.35.2 2.39.1 2.64.65.71 1.03 1.6 1.03 2.71 0 3.82-2.34 4.66-4.57 4.91.36.31.69.92.69 1.85 0 1.34-.01 2.42-.01 2.74 0 .27.18.59.69.5A10.02 10.02 0 0 0 22 12c0-5.52-4.48-10-10-10z"/></svg>
-          <span>GitHub Repository</span>
-        </a>
-        <a class="pill-btn outlined full" href="https://github.com/Raffxzr/DarkniusXOptimizer/releases" target="_blank" rel="noopener noreferrer">
-          <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round" aria-hidden="true"><path d="M12 2l2.5 7H21l-5.3 4 2 7-5.7-4-5.7 4 2-7L3 9h6.5L12 2z"/></svg>
-          <span>Latest Releases</span>
-        </a>
-      </div>
-
-      <h3 class="section-heading">Open source</h3>
-      <div class="segmented-stack">
-        <button id="btn-about-license" class="seg-row interactive" type="button">
-          <span class="row-icon-box" aria-hidden="true">
-            <svg viewBox="0 0 24 24" width="15" height="15" fill="currentColor"><path d="M14 2H6c-1.1 0-2 .9-2 2v16c0 1.1.9 2 2 2h12c1.1 0 2-.9 2-2V8l-6-6z"/></svg>
-          </span>
-          <span class="row-copy">
-            <span class="row-title">Licenses</span>
-            <span class="row-sub">MIT License · Copyright (c) 2026 Raffxzr</span>
-          </span>
-          <svg class="row-chevron" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg>
-        </button>
-
-        <button id="btn-about-thirdparty" class="seg-row interactive" type="button">
-          <span class="row-icon-box" aria-hidden="true">
-            <svg viewBox="0 0 24 24" width="15" height="15" fill="currentColor"><path d="M4 6h16v2H4V6zm0 5h16v2H4v-2zm0 5h10v2H4v-2z"/></svg>
-          </span>
-          <span class="row-copy">
-            <span class="row-title">Third-Party Modules &amp; Scripts</span>
-            <span class="row-sub">Licking-Thermal, Extreme-GMS-Doze, taamarin</span>
-          </span>
-          <svg class="row-chevron" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg>
-        </button>
-
-        <a class="seg-row interactive" href="https://github.com/Raffxzr/DarkniusXOptimizer" target="_blank" rel="noopener noreferrer">
-          <span class="row-icon-box" aria-hidden="true">
-            <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 7l-5 5 5 5M16 7l5 5-5 5M13.5 5l-3 14"/></svg>
-          </span>
-          <span class="row-copy">
-            <span class="row-title">Source code</span>
-            <span class="row-sub mono">github.com/Raffxzr/DarkniusXOptimizer</span>
-          </span>
-          <svg class="row-chevron" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg>
-        </a>
-      </div>
-
-      <h3 class="section-heading">Maintainer</h3>
-      <a class="single-action-card" href="https://github.com/Raffxzr" target="_blank" rel="noopener noreferrer">
-        <span class="circle-monogram" aria-hidden="true">RZ</span>
-        <span class="row-copy">
-          <span class="row-title">Raffxzr</span>
-          <span class="row-sub">Creator &amp; maintainer</span>
-        </span>
-        <svg viewBox="0 0 24 24" width="17" height="17" fill="currentColor" aria-hidden="true"><path d="M12 2C6.48 2 2 6.48 2 12c0 4.42 2.87 8.17 6.84 9.5.5.08.68-.23.68-.5 0-.23-.01-.86-.01-1.69-2.78.6-3.37-1.14-3.37-1.14-.46-1.16-1.11-1.47-1.11-1.47-.91-.62.07-.6.07-.6 1 .07 1.53 1.03 1.53 1.03.89 1.52 2.34 1.08 2.91.83.09-.65.35-1.09.63-1.34-2.22-.25-4.55-1.11-4.55-4.92 0-1.11.38-2 1.03-2.71-.1-.25-.45-1.29.1-2.64 0 0 .84-.27 2.75 1.02.79-.22 1.65-.33 2.5-.33.85 0 1.71.11 2.5.33 1.91-1.29 2.75-1.02 2.75-1.02.55 1.35.2 2.39.1 2.64.65.71 1.03 1.6 1.03 2.71 0 3.82-2.34 4.66-4.57 4.91.36.31.69.92.69 1.85 0 1.34-.01 2.42-.01 2.74 0 .27.18.59.69.5A10.02 10.02 0 0 0 22 12c0-5.52-4.48-10-10-10z"/></svg>
-      </a>
-
-      <h3 class="section-heading">Credits &amp; Upstream Sources</h3>
-      <div class="segmented-stack">
-        <a class="seg-row interactive" href="https://github.com/fuckyoustan/Licking-Thermal/releases" target="_blank" rel="noopener noreferrer">
-          <span class="circle-monogram" aria-hidden="true">LT</span>
-          <span class="row-copy">
-            <span class="row-title">fuckyoustan</span>
-            <span class="row-sub">Licking-Thermal Killer base</span>
-          </span>
-          <svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor" aria-hidden="true"><path d="M12 2C6.48 2 2 6.48 2 12c0 4.42 2.87 8.17 6.84 9.5.5.08.68-.23.68-.5 0-.23-.01-.86-.01-1.69-2.78.6-3.37-1.14-3.37-1.14-.46-1.16-1.11-1.47-1.11-1.47-.91-.62.07-.6.07-.6 1 .07 1.53 1.03 1.53 1.03.89 1.52 2.34 1.08 2.91.83.09-.65.35-1.09.63-1.34-2.22-.25-4.55-1.11-4.55-4.92 0-1.11.38-2 1.03-2.71-.1-.25-.45-1.29.1-2.64 0 0 .84-.27 2.75 1.02.79-.22 1.65-.33 2.5-.33.85 0 1.71.11 2.5.33 1.91-1.29 2.75-1.02 2.75-1.02.55 1.35.2 2.39.1 2.64.65.71 1.03 1.6 1.03 2.71 0 3.82-2.34 4.66-4.57 4.91.36.31.69.92.69 1.85 0 1.34-.01 2.42-.01 2.74 0 .27.18.59.69.5A10.02 10.02 0 0 0 22 12c0-5.52-4.48-10-10-10z"/></svg>
-        </a>
-
-        <a class="seg-row interactive" href="https://github.com/taamarin/cleaner" target="_blank" rel="noopener noreferrer">
-          <span class="circle-monogram" aria-hidden="true">TM</span>
-          <span class="row-copy">
-            <span class="row-title">taamarin &amp; WeAreRavenS</span>
-            <span class="row-sub">Cache cleaner &amp; Flush RAM Reborn</span>
-          </span>
-          <svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor" aria-hidden="true"><path d="M12 2C6.48 2 2 6.48 2 12c0 4.42 2.87 8.17 6.84 9.5.5.08.68-.23.68-.5 0-.23-.01-.86-.01-1.69-2.78.6-3.37-1.14-3.37-1.14-.46-1.16-1.11-1.47-1.11-1.47-.91-.62.07-.6.07-.6 1 .07 1.53 1.03 1.53 1.03.89 1.52 2.34 1.08 2.91.83.09-.65.35-1.09.63-1.34-2.22-.25-4.55-1.11-4.55-4.92 0-1.11.38-2 1.03-2.71-.1-.25-.45-1.29.1-2.64 0 0 .84-.27 2.75 1.02.79-.22 1.65-.33 2.5-.33.85 0 1.71.11 2.5.33 1.91-1.29 2.75-1.02 2.75-1.02.55 1.35.2 2.39.1 2.64.65.71 1.03 1.6 1.03 2.71 0 3.82-2.34 4.66-4.57 4.91.36.31.69.92.69 1.85 0 1.34-.01 2.42-.01 2.74 0 .27.18.59.69.5A10.02 10.02 0 0 0 22 12c0-5.52-4.48-10-10-10z"/></svg>
-        </a>
-
-        <a class="seg-row interactive" href="https://github.com/Skyghost090/Extreme-Gms-Doze" target="_blank" rel="noopener noreferrer">
-          <span class="circle-monogram" aria-hidden="true">GD</span>
-          <span class="row-copy">
-            <span class="row-title">Skyghost090 &amp; gloeyisk</span>
-            <span class="row-sub">Extreme &amp; Universal GMS Doze patch</span>
-          </span>
-          <svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor" aria-hidden="true"><path d="M12 2C6.48 2 2 6.48 2 12c0 4.42 2.87 8.17 6.84 9.5.5.08.68-.23.68-.5 0-.23-.01-.86-.01-1.69-2.78.6-3.37-1.14-3.37-1.14-.46-1.16-1.11-1.47-1.11-1.47-.91-.62.07-.6.07-.6 1 .07 1.53 1.03 1.53 1.03.89 1.52 2.34 1.08 2.91.83.09-.65.35-1.09.63-1.34-2.22-.25-4.55-1.11-4.55-4.92 0-1.11.38-2 1.03-2.71-.1-.25-.45-1.29.1-2.64 0 0 .84-.27 2.75 1.02.79-.22 1.65-.33 2.5-.33.85 0 1.71.11 2.5.33 1.91-1.29 2.75-1.02 2.75-1.02.55 1.35.2 2.39.1 2.64.65.71 1.03 1.6 1.03 2.71 0 3.82-2.34 4.66-4.57 4.91.36.31.69.92.69 1.85 0 1.34-.01 2.42-.01 2.74 0 .27.18.59.69.5A10.02 10.02 0 0 0 22 12c0-5.52-4.48-10-10-10z"/></svg>
-        </a>
       </div>
     </section>
 

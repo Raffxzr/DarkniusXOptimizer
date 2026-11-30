@@ -56,8 +56,55 @@ get_status() {
   fi
 }
 
+count_csv() {
+  local csv="$1"
+  local n=0
+  local old_ifs="$IFS"
+  IFS=','
+  for _p in $csv; do
+    [ -n "$_p" ] && n=$((n + 1))
+  done
+  IFS="$old_ifs"
+  echo "$n"
+}
+
+sync_angle_selection() {
+  if [ ! -f "$APP_LEVELS_FILE" ]; then
+    echo ""
+    return
+  fi
+  local pkgs=""
+  local vals=""
+  local seen_list=""
+  while IFS=':' read -r p _l || [ -n "$p" ]; do
+    p=$(echo "$p" | tr -d ' \t\r\n')
+    [ -z "$p" ] && continue
+    case ",$seen_list," in
+      *",$p,"*) continue ;;
+    esac
+    seen_list="${seen_list}${seen_list:+,}${p}"
+    pkgs="${pkgs}${pkgs:+,}${p}"
+    vals="${vals}${vals:+,}angle"
+  done < "$APP_LEVELS_FILE"
+
+  if [ -n "$pkgs" ]; then
+    cmd settings delete global angle_gl_driver_all_angle 2>/dev/null || true
+    cmd settings put global angle_gl_driver_selection_pkgs "$pkgs"
+    cmd settings put global angle_gl_driver_selection_values "$vals"
+    echo "$pkgs" > "$CONF_FILE"
+  else
+    cmd settings delete global angle_gl_driver_all_angle 2>/dev/null || true
+    cmd settings delete global angle_gl_driver_selection_pkgs 2>/dev/null || true
+    cmd settings delete global angle_gl_driver_selection_values 2>/dev/null || true
+    rm -f "$CONF_FILE"
+  fi
+  echo "$pkgs"
+}
+
 enable_lod() {
-  local target="$1"
+  local raw_target="$1"
+  local target
+  target=$(echo "$raw_target" | tr -d ' \t\r\n')
   local lvl="${2:-4}"
   case "$lvl" in
     1|2|3|4) ;;
@@ -80,21 +127,51 @@ enable_lod() {
     echo "all" > "$CONF_FILE"
     echo "[LOD] Pixel LOD Scaler +${lvl} enabled globally (All Apps)."
   else
-    cmd settings delete global angle_gl_driver_all_angle 2>/dev/null || true
-    cmd settings put global angle_gl_driver_selection_pkgs "$target"
-    cmd settings put global angle_gl_driver_selection_values "angle"
-    echo "$target" > "$CONF_FILE"
     touch "$APP_LEVELS_FILE"
-    sed -i "\|^${target}:|d" "$APP_LEVELS_FILE" 2>/dev/null || true
-    echo "${target}:${lvl}" >> "$APP_LEVELS_FILE"
-    echo "[LOD] Pixel LOD Scaler +${lvl} enabled for target app: $target"
+    local old_ifs="$IFS"
+    local count=0
+    IFS=','
+    for pkg in $target; do
+      [ -z "$pkg" ] && continue
+      sed -i "\|^${pkg}:|d" "$APP_LEVELS_FILE" 2>/dev/null || true
+      echo "${pkg}:${lvl}" >> "$APP_LEVELS_FILE"
+      count=$((count + 1))
+    done
+    IFS="$old_ifs"
+    local active_pkgs
+    active_pkgs=$(sync_angle_selection)
+    if [ "$count" -gt 1 ]; then
+      echo "[LOD] Pixel LOD Scaler +${lvl} enabled for ${count} apps: ${active_pkgs}"
+    else
+      echo "[LOD] Pixel LOD Scaler +${lvl} enabled for target app: ${target}"
+    fi
   fi
 }
 
 disable_lod() {
-  local target="$1"
+  local raw_target="$1"
+  local target
+  target=$(echo "$raw_target" | tr -d ' \t\r\n')
   if [ -n "$target" ] && [ "$target" != "all" ]; then
-    [ -f "$APP_LEVELS_FILE" ] && sed -i "\|^${target}:|d" "$APP_LEVELS_FILE" 2>/dev/null || true
+    if [ -f "$APP_LEVELS_FILE" ]; then
+      local old_ifs="$IFS"
+      IFS=','
+      for pkg in $target; do
+        [ -z "$pkg" ] && continue
+        sed -i "\|^${pkg}:|d" "$APP_LEVELS_FILE" 2>/dev/null || true
+      done
+      IFS="$old_ifs"
+    fi
+    local all_angle
+    all_angle=$(cmd settings get global angle_gl_driver_all_angle 2>/dev/null)
+    if [ "$all_angle" != "1" ]; then
+      local rem_pkgs
+      rem_pkgs=$(sync_angle_selection)
+      if [ -n "$rem_pkgs" ]; then
+        echo "[LOD] Disabled Pixel LOD for ${target}. Remaining active: ${rem_pkgs}"
+        return
+      fi
+    fi
   else
     [ -f "$APP_LEVELS_FILE" ] && : > "$APP_LEVELS_FILE"
   fi
@@ -122,7 +199,12 @@ case "$1" in
       if [ "$all_angle" = "1" ]; then
         echo "Global +${lvl}"
       elif [ -n "$sel_pkg" ] && [ "$sel_pkg" != "null" ]; then
-        echo "App +${lvl}"
+        pkg_cnt=$(count_csv "$sel_pkg")
+        if [ "$pkg_cnt" -gt 1 ]; then
+          echo "${pkg_cnt} Apps +${lvl}"
+        else
+          echo "App +${lvl}"
+        fi
       else
         echo "Active +${lvl}"
       fi

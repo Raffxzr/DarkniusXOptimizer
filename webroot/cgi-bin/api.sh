@@ -69,8 +69,13 @@ json_escape() {
 
 case "$action" in
   stats)
+    is_root="0"
+    [ "$(id -u 2>/dev/null)" = "0" ] && is_root="1"
+
     mem=$(awk '/MemTotal/ {t=$2} /MemAvailable/ {a=$2} END {if(t>0) printf "%d / %d MB (%d%%)", (t-a)/1024, t/1024, ((t-a)*100)/t}' /proc/meminfo 2>/dev/null)
+    mem_pct=$(awk '/MemTotal/ {t=$2} /MemAvailable/ {a=$2} END {if(t>0) printf "%d", ((t-a)*100)/t; else print "0"}' /proc/meminfo 2>/dev/null)
     zram=$(awk '/SwapTotal/ {st=$2} /SwapFree/ {sf=$2} END {if(st>0) printf "%d / %d MB (%d%%)", (st-sf)/1024, st/1024, ((st-sf)*100)/st; else print "Disabled"}' /proc/meminfo 2>/dev/null)
+    zram_pct=$(awk '/SwapTotal/ {st=$2} /SwapFree/ {sf=$2} END {if(st>0) printf "%d", ((st-sf)*100)/st; else print "0"}' /proc/meminfo 2>/dev/null)
 
     temp_info="N/A"
     if [ -f /sys/class/power_supply/battery/temp ]; then
@@ -93,8 +98,26 @@ case "$action" in
       sdk=$(getprop ro.build.version.sdk 2>/dev/null | tr -d '\r\n')
       abi=$(getprop ro.product.cpu.abi 2>/dev/null | tr -d '\r\n')
     fi
-    dev_name="${mkt:-${mfg:+$mfg }${mdl}}"
-    [ -n "$cod" ] && [ -n "$dev_name" ] && dev_name="${dev_name} (${cod})"
+
+    dev_name=""
+    if [ -n "$mkt" ]; then
+      dev_name="$mkt"
+    elif [ -n "$mdl" ]; then
+      low_mdl=$(printf '%s' "$mdl" | tr 'A-Z' 'a-z')
+      low_mfg=$(printf '%s' "$mfg" | tr 'A-Z' 'a-z')
+      case "$low_mdl" in
+        "$low_mfg"*) dev_name="$mdl" ;;
+        *) dev_name="${mfg:+$mfg }${mdl}" ;;
+      esac
+    fi
+    if [ -n "$cod" ] && [ -n "$dev_name" ]; then
+      low_dev=$(printf '%s' "$dev_name" | tr 'A-Z' 'a-z')
+      low_cod=$(printf '%s' "$cod" | tr 'A-Z' 'a-z')
+      case "$low_dev" in
+        *"$low_cod"*) ;;
+        *) dev_name="${dev_name} (${cod})" ;;
+      esac
+    fi
     [ -z "$dev_name" ] && dev_name=$(uname -n 2>/dev/null || echo "Android Device")
     android_ver="Android ${rel:-N/A}"
     [ -n "$sdk" ] && android_ver="Android ${rel} (SDK ${sdk})"
@@ -126,9 +149,12 @@ case "$action" in
     doze_st=$(/system/bin/darknius-doze status-badge 2>/dev/null | tr -d '\r\n')
     [ -z "$doze_st" ] && doze_st="Disabled"
 
-    printf '{"status":"ok","mem":"%s","zram":"%s","temp":"%s","users":"%s","service":"%s","pid":"%s","kernel":"%s","device":"%s","android":"%s","arch":"%s","mod_ver":"%s","lod":"%s","thermal":"%s","vm":"%s","doze":"%s"}' \
+    printf '{"status":"ok","root_granted":"%s","mem":"%s","mem_pct":"%s","zram":"%s","zram_pct":"%s","temp":"%s","users":"%s","service":"%s","pid":"%s","kernel":"%s","device":"%s","android":"%s","arch":"%s","mod_ver":"%s","lod":"%s","thermal":"%s","vm":"%s","doze":"%s"}' \
+      "$is_root" \
       "$(printf '%s' "$mem" | json_escape)" \
+      "${mem_pct:-0}" \
       "$(printf '%s' "$zram" | json_escape)" \
+      "${zram_pct:-0}" \
       "$(printf '%s' "$temp_info" | json_escape)" \
       "$(printf '%s' "${users:-0:Owner}" | json_escape)" \
       "$(printf '%s' "$svc_status" | json_escape)" \
@@ -152,7 +178,8 @@ case "$action" in
     fi
     ;;
   lod_toggle)
-    tgt="${val_target:-$param1}"
+    tgt=$(printf '%s' "${val_target:-$param1}" | tr -cd 'a-zA-Z0-9._,-')
+    [ -z "$tgt" ] && tgt="all"
     if [ "$param3" = "disable" ] || [ "$param3" = "off" ]; then
       out=$(/system/bin/darknius-lod disable "$tgt" 2>&1 | json_escape)
     else

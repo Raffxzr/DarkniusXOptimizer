@@ -62,10 +62,13 @@
       appLevels: {},
       badge: 'Disabled'
     },
+    lodUiTargets: ['all'],
     cleaner: {
       limit: '1024000',
       cron: '0 */6 * * *'
     },
+    pkgLabels: new Map(),
+    failedIcons: new Set(),
     currentTab: 'home',
     subStack: [],
     activeAppPkg: null,
@@ -146,10 +149,73 @@
     });
   }
 
+  function cleanDeviceName(raw) {
+    let txt = String(raw || '').replace(/\s+/g, ' ').trim();
+    if (!txt) return 'Android Device';
+
+    const parenMatch = txt.match(/^(.*?)\s*\(([^()]+)\)$/);
+    if (parenMatch) {
+      const base = parenMatch[1].trim();
+      const code = parenMatch[2].trim();
+      if (code && base.toLowerCase().includes(code.toLowerCase())) {
+        txt = base;
+      }
+    }
+
+    const parts = txt.split(/\s+/).filter(Boolean);
+    if (parts.length >= 2 && parts[0].toLowerCase() === parts[1].toLowerCase()) {
+      txt = `${parts[0]} ${parts.slice(2).join(' ')}`.trim();
+    }
+    return txt || 'Android Device';
+  }
+
+  function parseUsageStat(rawStr, pctOverride, fallbackText) {
+    const raw = String(rawStr || '').trim();
+    if (!raw || /^disabled$/i.test(raw) || /^off$/i.test(raw)) {
+      return { text: fallbackText || 'Disabled', pct: 0, disabled: true };
+    }
+    const pctMatch = raw.match(/\((\d{1,3})%\)/);
+    let pct = pctOverride !== undefined && pctOverride !== ''
+      ? Number(pctOverride)
+      : (pctMatch ? Number(pctMatch[1]) : 0);
+    if (!Number.isFinite(pct)) pct = 0;
+    pct = Math.max(0, Math.min(100, Math.round(pct)));
+    const text = raw.replace(/\s*\(\d{1,3}%\)\s*$/, '').trim() || raw;
+    return { text, pct, disabled: false };
+  }
+
+  function applyAppIcon(imgEl, monoEl, pkg, label) {
+    if (monoEl) {
+      monoEl.textContent = pkg === 'all' ? 'ALL' : appInitials(label || pkg);
+      monoEl.hidden = false;
+    }
+    if (!imgEl) return;
+
+    if (!pkg || pkg === 'all' || !hasKsuBridge() || state.failedIcons.has(pkg)) {
+      imgEl.hidden = true;
+      imgEl.removeAttribute('src');
+      return;
+    }
+
+    imgEl.decoding = 'async';
+    imgEl.loading = 'lazy';
+    imgEl.onload = () => {
+      imgEl.hidden = false;
+      if (monoEl) monoEl.hidden = true;
+    };
+    imgEl.onerror = () => {
+      state.failedIcons.add(pkg);
+      imgEl.hidden = true;
+      if (monoEl) monoEl.hidden = false;
+    };
+    imgEl.src = `ksu://icon/${encodeURIComponent(pkg)}`;
+  }
+
   async function apiCall(action, params = {}) {
     if (hasKsuBridge()) {
       if (action === 'stats') {
-        const [mem, zram, temp, kernel, dev, rel, sdk, abi, modVer, modVc, users, cPid, tPid, lod, thermal, vm, doze] = await Promise.all([
+        const [uidOut, mem, zram, temp, kernel, dev, rel, sdk, abi, modVer, modVc, users, cPid, tPid, lod, thermal, vm, doze] = await Promise.all([
+          runShell('id -u 2>/dev/null'),
           runShell("awk '/MemTotal/ {t=$2} /MemAvailable/ {a=$2} END {if(t>0) printf \"%d / %d MB (%d%%)\", (t-a)/1024, t/1024, ((t-a)*100)/t}' /proc/meminfo"),
           runShell("awk '/SwapTotal/ {st=$2} /SwapFree/ {sf=$2} END {if(st>0) printf \"%d / %d MB (%d%%)\", (st-sf)/1024, st/1024, ((st-sf)*100)/st; else print \"Disabled\"}' /proc/meminfo"),
           runShell("if [ -f /sys/class/power_supply/battery/temp ]; then awk '{printf \"%.1f°C\", $1/10}' /sys/class/power_supply/battery/temp; else awk '{printf \"%.1f°C\", $1/1000}' /sys/class/thermal/thermal_zone0/temp 2>/dev/null; fi"),
@@ -183,13 +249,20 @@
 
         const r = (rel || '').trim();
         const s = (sdk || '').trim();
+        const memParsed = parseUsageStat(mem, undefined, 'N/A');
+        const zramParsed = parseUsageStat(zram, undefined, 'Disabled');
+        const uidTrim = (uidOut || '').trim();
+
         return {
           status: 'ok',
-          mem: (mem || '').trim() || 'N/A',
-          zram: (zram || '').trim() || 'Disabled',
+          root_granted: uidTrim === '0' ? '1' : '0',
+          mem: memParsed.text,
+          mem_pct: String(memParsed.pct),
+          zram: zramParsed.text,
+          zram_pct: String(zramParsed.pct),
           temp: (temp || '').trim() || 'N/A',
           kernel: (kernel || '').trim() || 'Unknown',
-          device: (dev || '').replace(/\s+/g, ' ').trim() || 'Android Device',
+          device: cleanDeviceName(dev),
           android: r ? `Android ${r}${s ? ' (SDK ' + s + ')' : ''}` : 'Android N/A',
           arch: (abi || '').trim() || 'arm64',
           mod_ver: `${(modVer || '').trim() || 'v1.7'} (build ${(modVc || '').trim() || '170'})`,
@@ -495,9 +568,29 @@
 
   /* View and sub-page routing */
   const ROOT_TABS = ['home', 'apps', 'tweaks', 'settings'];
-  const SUB_IDS = ['sub-appsettings', 'sub-kernel', 'sub-thermal', 'sub-personalization', 'sub-about', 'sub-logs'];
+  const SUB_IDS = ['sub-appsettings', 'sub-kernel', 'sub-thermal', 'sub-personalization', 'sub-logs'];
+
+  function updateScrollCollapse() {
+    const progress = Math.min(1, Math.max(0, (window.scrollY || 0) / 56));
+    document.documentElement.style.setProperty('--collapse', progress.toFixed(3));
+  }
+
+  function clearViewAnimations() {
+    [...ROOT_TABS.map((t) => $(`tab-${t}`)), ...SUB_IDS.map((id) => $(id))].forEach((el) => {
+      if (el) el.classList.remove('anim-fwd', 'anim-bwd', 'anim-sub');
+    });
+  }
+
+  function animateViewIn(el, animClass) {
+    if (!el || !animClass || pers.scrollAnim === false) return;
+    el.classList.remove('anim-fwd', 'anim-bwd', 'anim-sub');
+    void el.offsetWidth;
+    el.classList.add(animClass);
+    el.addEventListener('animationend', () => el.classList.remove(animClass), { once: true });
+  }
 
   function hideAllViews() {
+    clearViewAnimations();
     ROOT_TABS.forEach((t) => {
       const el = $(`tab-${t}`);
       if (el) el.hidden = true;
@@ -508,14 +601,22 @@
     });
   }
 
-  function switchTab(tabId) {
+  function switchTab(tabId, skipScroll = false) {
     if (!ROOT_TABS.includes(tabId)) return;
+    const prevIdx = ROOT_TABS.indexOf(state.currentTab);
+    const nextIdx = ROOT_TABS.indexOf(tabId);
+    const comingFromSub = state.subStack.length > 0;
+    const animClass = comingFromSub ? 'anim-bwd' : (nextIdx < prevIdx ? 'anim-bwd' : 'anim-fwd');
+
     state.currentTab = tabId;
     state.subStack = [];
     hideAllViews();
 
     const target = $(`tab-${tabId}`);
-    if (target) target.hidden = false;
+    if (target) {
+      target.hidden = false;
+      animateViewIn(target, animClass);
+    }
 
     const nav = $('bottom-nav');
     if (nav) nav.hidden = false;
@@ -525,7 +626,10 @@
       p.setAttribute('aria-selected', active ? 'true' : 'false');
     });
 
-    window.scrollTo({ top: 0, behavior: 'auto' });
+    if (!skipScroll) {
+      window.scrollTo({ top: 0, behavior: 'auto' });
+      updateScrollCollapse();
+    }
 
     if (tabId === 'apps' && !state.pkgLoaded && !state.pkgLoading) {
       loadPackages();
@@ -539,11 +643,15 @@
     }
     hideAllViews();
     const el = $(subId);
-    if (el) el.hidden = false;
+    if (el) {
+      el.hidden = false;
+      animateViewIn(el, 'anim-sub');
+    }
     const nav = $('bottom-nav');
     if (nav) nav.hidden = true;
 
     window.scrollTo({ top: 0, behavior: 'auto' });
+    updateScrollCollapse();
 
     if (subId === 'sub-logs') loadLogs();
     if (subId === 'sub-thermal') loadThermalStatus();
@@ -560,8 +668,13 @@
       const prev = state.subStack[state.subStack.length - 1];
       hideAllViews();
       const el = $(prev);
-      if (el) el.hidden = false;
+      if (el) {
+        el.hidden = false;
+        animateViewIn(el, 'anim-bwd');
+      }
       $('bottom-nav').hidden = true;
+      window.scrollTo({ top: 0, behavior: 'auto' });
+      updateScrollCollapse();
     } else {
       switchTab(state.currentTab);
     }
@@ -594,7 +707,47 @@
     return { level: 'caution', label: 'Caution' };
   }
 
+  async function resolveAppLabels(pkgs) {
+    const unique = [...new Set((pkgs || []).filter((p) => p && !state.pkgLabels.has(p)))];
+    if (!unique.length) return false;
+
+    let resolved = false;
+    if (typeof window.ksu !== 'undefined' && typeof window.ksu.getPackagesInfo === 'function') {
+      for (let i = 0; i < unique.length; i += 80) {
+        const chunk = unique.slice(i, i + 80);
+        try {
+          const raw = window.ksu.getPackagesInfo(JSON.stringify(chunk));
+          const list = typeof raw === 'string' ? JSON.parse(raw) : raw;
+          if (Array.isArray(list)) {
+            list.forEach((info) => {
+              const p = info && info.packageName;
+              const lbl = info && info.appLabel ? String(info.appLabel).trim() : '';
+              if (p && lbl && lbl !== p) {
+                state.pkgLabels.set(p, lbl);
+                resolved = true;
+              }
+            });
+          }
+        } catch (_) {}
+      }
+    } else if (typeof window.$packageManager !== 'undefined' && typeof window.$packageManager.getApplicationLabel === 'function') {
+      unique.slice(0, 200).forEach((p) => {
+        try {
+          const lbl = String(window.$packageManager.getApplicationLabel(p) || '').trim();
+          if (lbl && lbl !== p) {
+            state.pkgLabels.set(p, lbl);
+            resolved = true;
+          }
+        } catch (_) {}
+      });
+    }
+    return resolved;
+  }
+
   function formatAppName(pkg) {
+    if (!pkg) return 'Unknown App';
+    if (state.pkgLabels.has(pkg)) return state.pkgLabels.get(pkg);
+
     const aliases = {
       'com.mobile.legends': 'Mobile Legends',
       'com.dts.freefireth': 'Free Fire',
@@ -605,13 +758,54 @@
       'com.garena.game.codm': 'Call of Duty (Garena)',
       'com.miHoYo.GenshinImpact': 'Genshin Impact',
       'com.HoYoverse.hkrpgoversea': 'Honkai: Star Rail',
+      'com.HoYoverse.Nap': 'Zenless Zone Zero',
+      'com.miHoYo.bh3global': 'Honkai Impact 3rd',
+      'com.miHoYo.bh3oversea': 'Honkai Impact 3rd',
+      'com.kurogame.wutheringwaves.global': 'Wuthering Waves',
+      'com.kurogame.wutheringwaves.cn': 'Wuthering Waves (CN)',
+      'com.proxima.dfm': 'Delta Force',
+      'com.garena.game.df': 'Delta Force (Garena)',
+      'com.riotgames.league.wildrift': 'League of Legends: Wild Rift',
+      'com.levelinfinite.sgameGlobal': 'Honor of Kings',
+      'com.roblox.client': 'Roblox',
+      'com.mojang.minecraftpe': 'Minecraft',
+      'com.supercell.brawlstars': 'Brawl Stars',
+      'com.supercell.clashofclans': 'Clash of Clans',
+      'com.whatsapp': 'WhatsApp',
+      'com.whatsapp.w4b': 'WhatsApp Business',
+      'org.telegram.messenger': 'Telegram',
+      'com.instagram.android': 'Instagram',
+      'com.zhiliaoapp.musically': 'TikTok',
+      'com.ss.android.ugc.trill': 'TikTok',
+      'com.discord': 'Discord',
+      'com.spotify.music': 'Spotify',
+      'com.google.android.youtube': 'YouTube',
+      'com.android.chrome': 'Google Chrome',
+      'com.android.settings': 'Settings',
       'com.google.android.gms': 'Google Play Services',
       'com.android.vending': 'Google Play Store',
       'com.android.systemui': 'System UI'
     };
     if (aliases[pkg]) return aliases[pkg];
+
+    const genericSegments = new Set([
+      'global', 'oversea', 'sea', 'id', 'en', 'us', 'eu', 'cn', 'kr', 'jp', 'tw', 'vn', 'th',
+      'android', 'mobile', 'app', 'apps', 'client', 'release', 'beta', 'lite', 'pro', 'hd',
+      'free', 'game', 'games', 'official', 'play', 'shooter'
+    ]);
+    const domainPrefixes = new Set(['com', 'org', 'net', 'io', 'co', 'gov', 'edu', 'in', 'me']);
     const parts = String(pkg || '').split('.').filter(Boolean);
-    const raw = parts[parts.length - 1] || pkg;
+    let raw = parts[parts.length - 1] || pkg;
+    for (let i = parts.length - 1; i >= 0; i -= 1) {
+      const seg = parts[i];
+      const lower = seg.toLowerCase();
+      if (i > 0 && genericSegments.has(lower) && !domainPrefixes.has(parts[i - 1].toLowerCase())) {
+        continue;
+      }
+      raw = seg;
+      break;
+    }
+
     return raw
       .replace(/[_-]+/g, ' ')
       .replace(/([a-z])([A-Z])/g, '$1 $2')
@@ -661,8 +855,20 @@
     document.querySelectorAll('.vm-preset-card').forEach((card) => {
       card.classList.toggle('selected', card.dataset.mode === activeMode);
     });
-    if ($('home-vm-label')) $('home-vm-label').textContent = vmText;
+    if ($('info-arch-vm')) {
+      const arch = (state.stats && state.stats.arch) || 'arm64';
+      $('info-arch-vm').textContent = `${arch} · ${vmText}`;
+    }
     if ($('tweaks-vm-sub')) $('tweaks-vm-sub').textContent = `${vmText} · Fstrim & Cleaner schedule`;
+  }
+
+  function parseLodTargetList(rawTarget) {
+    const cleaned = String(rawTarget || '')
+      .split(',')
+      .map((s) => s.trim())
+      .filter(Boolean);
+    if (!cleaned.length || cleaned.includes('all')) return ['all'];
+    return [...new Set(cleaned)];
   }
 
   function refreshLodUI(syncTarget = true) {
@@ -672,49 +878,96 @@
       $('stat-lod-badge').className = 'tonal-pill' + (state.lod.enabled ? ' ok' : '');
     }
 
-    const sel = $('tweaks-lod-target');
-    const customInp = $('tweaks-lod-custom');
-    if (sel && syncTarget) {
-      const curTarget = state.lod.target || 'all';
-      if (curTarget !== 'all' && ![...sel.options].some((o) => o.value === curTarget)) {
-        sel.value = 'custom';
-        if (customInp) {
-          customInp.hidden = false;
-          customInp.value = curTarget;
-        }
-      } else {
-        sel.value = curTarget;
-        if (customInp) customInp.hidden = sel.value !== 'custom';
+    if (syncTarget) {
+      state.lodUiTargets = parseLodTargetList(state.lod.target);
+    }
+    const targets = state.lodUiTargets && state.lodUiTargets.length ? state.lodUiTargets : ['all'];
+    const isGlobal = targets.length === 1 && targets[0] === 'all';
+    const singleAvatar = $('tweaks-lod-avatar-single');
+    const stackAvatar = $('tweaks-lod-avatar-stack');
+    const pickerPill = $('tweaks-lod-picker-pill');
+
+    if (isGlobal) {
+      if (singleAvatar) singleAvatar.hidden = false;
+      if (stackAvatar) {
+        stackAvatar.hidden = true;
+        stackAvatar.innerHTML = '';
       }
-    } else if (sel && customInp) {
-      customInp.hidden = sel.value !== 'custom';
+      if ($('tweaks-lod-target-name')) $('tweaks-lod-target-name').textContent = 'All Apps (Global)';
+      if ($('tweaks-lod-target-pkg')) $('tweaks-lod-target-pkg').textContent = 'Global SurfaceFlinger / ANGLE rule';
+      if (pickerPill) pickerPill.hidden = true;
+      applyAppIcon($('tweaks-lod-icon-img'), $('tweaks-lod-monogram'), 'all', 'ALL');
+    } else if (targets.length === 1) {
+      const pkg = targets[0];
+      const displayName = formatAppName(pkg);
+      if (singleAvatar) singleAvatar.hidden = false;
+      if (stackAvatar) {
+        stackAvatar.hidden = true;
+        stackAvatar.innerHTML = '';
+      }
+      if ($('tweaks-lod-target-name')) $('tweaks-lod-target-name').textContent = displayName;
+      if ($('tweaks-lod-target-pkg')) $('tweaks-lod-target-pkg').textContent = pkg;
+      if (pickerPill) pickerPill.hidden = true;
+      applyAppIcon($('tweaks-lod-icon-img'), $('tweaks-lod-monogram'), pkg, displayName);
+    } else {
+      if (singleAvatar) singleAvatar.hidden = true;
+      if (stackAvatar) {
+        stackAvatar.hidden = false;
+        stackAvatar.innerHTML = '';
+        targets.slice(0, 3).forEach((pkg) => {
+          const name = formatAppName(pkg);
+          const wrap = document.createElement('span');
+          wrap.className = 'app-avatar mini';
+          wrap.innerHTML = `<img class="app-icon-img" alt="" hidden /><span class="app-mono-text">${escapeHtml(appInitials(name))}</span>`;
+          applyAppIcon(wrap.querySelector('.app-icon-img'), wrap.querySelector('.app-mono-text'), pkg, name);
+          stackAvatar.appendChild(wrap);
+        });
+      }
+      if ($('tweaks-lod-target-name')) $('tweaks-lod-target-name').textContent = `${targets.length} Apps Selected`;
+      if ($('tweaks-lod-target-pkg')) {
+        const names = targets.map((p) => formatAppName(p));
+        $('tweaks-lod-target-pkg').textContent = names.join(', ');
+      }
+      if (pickerPill) {
+        pickerPill.textContent = `${targets.length} Apps`;
+        pickerPill.hidden = false;
+      }
     }
 
-    const selectedTarget = sel && sel.value === 'custom'
-      ? (customInp ? customInp.value.trim() : '')
-      : (sel ? sel.value : 'all');
-
     let activeLevel = '0';
-    if (selectedTarget && selectedTarget !== 'all' && state.lod.appLevels[selectedTarget]) {
-      activeLevel = state.lod.appLevels[selectedTarget];
-    } else if (state.lod.enabled && (!selectedTarget || selectedTarget === state.lod.target)) {
-      activeLevel = String(state.lod.level || '4');
+    const backendTargets = parseLodTargetList(state.lod.target);
+    if (isGlobal) {
+      activeLevel = (state.lod.enabled && backendTargets[0] === 'all') ? String(state.lod.level || '4') : '0';
+    } else {
+      const levelsForTargets = targets.map((pkg) => {
+        if (state.lod.appLevels[pkg]) return String(state.lod.appLevels[pkg]);
+        if (state.lod.enabled && backendTargets.includes(pkg)) return String(state.lod.level || '4');
+        return '0';
+      });
+      const first = levelsForTargets[0];
+      activeLevel = levelsForTargets.every((lvl) => lvl === first) ? first : '';
     }
 
     document.querySelectorAll('#tweaks-lod-levels .seg-opt').forEach((b) => {
-      b.classList.toggle('active', b.dataset.level === activeLevel);
+      const isAct = activeLevel !== '' && b.dataset.level === activeLevel;
+      b.classList.toggle('active', isAct);
+      b.setAttribute('aria-pressed', isAct ? 'true' : 'false');
     });
   }
 
   async function loadStats() {
     const ksu = hasKsuBridge();
-    const bridgeLabel = ksu ? 'Root Bridge' : 'CGI Bridge';
-    if ($('home-bridge-chip')) $('home-bridge-chip').textContent = bridgeLabel;
+    const bridgeLabel = ksu ? 'KernelSU Root Bridge' : 'HTTP CGI Bridge';
+    const rootChip = $('home-root-chip');
 
     const data = await apiCall('stats');
     if (data && data.status === 'ok') {
       state.bridgeReady = true;
       state.stats = data;
+
+      const rootGranted = data.root_granted !== undefined
+        ? String(data.root_granted) === '1'
+        : ksu;
 
       const isStopped = String(data.service || '').toLowerCase().includes('stop');
       if ($('home-status-dot')) {
@@ -726,22 +979,29 @@
       if ($('home-pid-chip')) {
         $('home-pid-chip').textContent = data.pid ? `PID: ${data.pid}` : 'PID: Idle';
       }
-
-      if ($('home-root-visual')) $('home-root-visual').className = 'quick-tile-visual active-green';
-      if ($('home-root-label')) {
-        $('home-root-label').textContent = 'Granted';
-        $('home-root-label').className = 'quick-tile-sub ok';
+      if (rootChip) {
+        rootChip.textContent = rootGranted ? 'Root Access: Granted' : 'Root Access: Not Granted';
+        rootChip.className = 'status-pill ' + (rootGranted ? 'ok' : 'err');
       }
 
+      const memParsed = parseUsageStat(data.mem, data.mem_pct, 'N/A');
+      const zramParsed = parseUsageStat(data.zram, data.zram_pct, 'Disabled');
+
       if ($('info-kernel')) $('info-kernel').textContent = data.kernel || 'Unknown';
-      if ($('info-device')) $('info-device').textContent = data.device || 'Android Device';
+      if ($('info-device')) $('info-device').textContent = cleanDeviceName(data.device);
       if ($('info-android')) $('info-android').textContent = data.android || 'Android N/A';
       if ($('info-modver')) $('info-modver').textContent = data.mod_ver || 'v1.7 (build 170)';
-      if ($('info-mem')) $('info-mem').textContent = `RAM ${data.mem || 'N/A'} · ZRAM ${data.zram || 'Disabled'}`;
-      if ($('info-profiles')) $('info-profiles').textContent = `${data.arch || 'arm64'} · ${data.users || '0:Owner'}`;
+      if ($('info-mem')) $('info-mem').textContent = memParsed.text;
+      if ($('info-ram-pct')) $('info-ram-pct').textContent = memParsed.disabled ? 'N/A' : `${memParsed.pct}%`;
+      if ($('info-ram-bar')) $('info-ram-bar').style.width = `${memParsed.disabled ? 0 : memParsed.pct}%`;
+      if ($('info-zram')) $('info-zram').textContent = zramParsed.text;
+      if ($('info-zram-pct')) $('info-zram-pct').textContent = zramParsed.disabled ? 'Off' : `${zramParsed.pct}%`;
+      if ($('info-zram-bar')) $('info-zram-bar').style.width = `${zramParsed.disabled ? 0 : zramParsed.pct}%`;
+      if ($('info-arch-vm')) $('info-arch-vm').textContent = `${data.arch || 'arm64'} · ${data.vm || 'Balance (60)'}`;
+      if ($('info-profiles')) $('info-profiles').textContent = (data.users || '0:Owner').replace(/,/g, ', ');
 
       if ($('settings-ver-badge')) $('settings-ver-badge').textContent = data.mod_ver || 'v1.7 (170)';
-      if ($('settings-bridge-val')) $('settings-bridge-val').textContent = `Raffxzr · ${bridgeLabel} Active`;
+      if ($('settings-bridge-val')) $('settings-bridge-val').textContent = `Raffxzr · ${ksu ? 'KernelSU' : 'CGI'} (${rootGranted ? 'Root' : 'Limited'})`;
       if ($('settings-users-val')) $('settings-users-val').textContent = (data.users || '0:Owner').replace(/,/g, ', ');
       if ($('about-version')) $('about-version').textContent = `Version ${data.mod_ver || 'v1.7 (build 170)'}`;
 
@@ -773,17 +1033,15 @@
       if ($('home-status-dot')) $('home-status-dot').className = 'status-dot err';
       if ($('home-service-state')) $('home-service-state').textContent = 'Bridge Offline';
       if ($('home-pid-chip')) $('home-pid-chip').textContent = 'PID: --';
-      if ($('home-bridge-chip')) $('home-bridge-chip').textContent = ksu ? 'No Output' : 'Unbound';
-      if ($('home-root-visual')) $('home-root-visual').className = 'quick-tile-visual err';
-      if ($('home-root-label')) {
-        $('home-root-label').textContent = 'Unavailable';
-        $('home-root-label').className = 'quick-tile-sub err';
+      if (rootChip) {
+        rootChip.textContent = 'Root Access: Not Granted';
+        rootChip.className = 'status-pill err';
       }
       if ($('settings-bridge-val')) $('settings-bridge-val').textContent = 'Raffxzr · Bridge Offline';
     }
   }
 
-  async function loadLodStatus() {
+  async function loadLodStatus(syncTarget = true) {
     const res = await apiCall('lod_status');
     if (res && res.status === 'ok') {
       state.lod.enabled = String(res.enabled) === '1';
@@ -795,11 +1053,12 @@
         if (pkg && lvl) state.lod.appLevels[pkg.trim()] = lvl.trim();
       });
       if (!state.lod.badge || state.lod.badge === 'Disabled') {
+        const tgts = parseLodTargetList(state.lod.target);
         state.lod.badge = state.lod.enabled
-          ? (state.lod.target === 'all' ? `Global +${state.lod.level}` : `App +${state.lod.level}`)
+          ? (tgts[0] === 'all' ? `Global +${state.lod.level}` : (tgts.length > 1 ? `${tgts.length} Apps +${state.lod.level}` : `App +${state.lod.level}`))
           : 'Disabled';
       }
-      refreshLodUI();
+      refreshLodUI(syncTarget);
       if (state.activeAppPkg) renderAppSettingsSubpage();
     }
   }
@@ -814,7 +1073,11 @@
     state.thermal.disableHal = String(data.disable_hal) === '1';
     state.thermal.disablePanic = String(data.disable_panic) === '1';
     state.thermal.zoneMode = data.zone_mode === 'kill' ? 'kill' : 'spoof';
-    state.thermal.availablePolicies = (data.available_policies || 'stepwise userspace power_allocator').split(/\s+/).filter(Boolean);
+    state.thermal.availablePolicies = (
+      Array.isArray(data.available_policies)
+        ? data.available_policies
+        : String(data.available_policies || 'stepwise userspace power_allocator').split(/\s+/)
+    ).filter(Boolean);
     state.thermal.policy = data.policy || state.thermal.availablePolicies[0];
     state.thermal.fastChargeSupported = String(data.fast_charge_supported) === '1';
     state.thermal.fastCharge = String(data.fast_charge) === '1';
@@ -878,8 +1141,7 @@
     if (res && res.status === 'ok') {
       const items = String(res.whitelist || '').split(',').map((s) => s.trim()).filter(Boolean);
       state.whitelist = new Set(items);
-      if ($('tweaks-flush-sub')) $('tweaks-flush-sub').textContent = `Free background memory · ${state.whitelist.size} whitelisted`;
-      if ($('settings-wl-sub')) $('settings-wl-sub').textContent = `${state.whitelist.size} packages protected from flush`;
+      if ($('tweaks-flush-sub')) $('tweaks-flush-sub').textContent = `${state.whitelist.size} whitelisted`;
       if (state.activeAppPkg) renderAppSettingsSubpage();
     }
   }
@@ -921,7 +1183,10 @@
     state.pkgs.frozen = new Set(String(res.frozen || '').split(',').map((s) => s.trim()).filter(Boolean));
     state.pkgs.removed = new Set(String(res.removed || '').split(',').map((s) => s.trim()).filter(Boolean));
     state.pkgLimit = 80;
+    await resolveAppLabels([...state.pkgs.user, ...state.pkgs.system, ...state.pkgs.removed]);
     renderAppList();
+    refreshLodUI(false);
+    if (state.activeAppPkg) renderAppSettingsSubpage();
   }
 
   function renderAppList() {
@@ -1022,7 +1287,10 @@
       if (item.isRemoved) tagsHtml.push('<span class="mini-tag removed">Removed</span>');
 
       row.innerHTML = `
-        <span class="circle-monogram" aria-hidden="true">${escapeHtml(appInitials(item.label))}</span>
+        <span class="app-avatar" aria-hidden="true">
+          <img class="app-icon-img" alt="" hidden />
+          <span class="app-mono-text">${escapeHtml(appInitials(item.label))}</span>
+        </span>
         <span class="row-copy">
           <span class="row-title">${escapeHtml(item.label)}</span>
           <span class="row-sub mono">${escapeHtml(item.pkg)}</span>
@@ -1032,6 +1300,12 @@
           <path d="M9 6l6 6-6 6"/>
         </svg>
       `;
+      applyAppIcon(
+        row.querySelector('.app-icon-img'),
+        row.querySelector('.app-mono-text'),
+        item.pkg,
+        item.label
+      );
       row.addEventListener('click', () => openAppSettings(item.pkg, item.isSys));
       frag.appendChild(row);
     });
@@ -1059,7 +1333,7 @@
     const isFrozen = state.pkgs.frozen.has(pkg);
     const isRemoved = state.pkgs.removed.has(pkg);
 
-    $('appset-monogram').textContent = appInitials(appName);
+    applyAppIcon($('appset-icon-img'), $('appset-monogram'), pkg, appName);
     $('appset-name').textContent = appName;
     $('appset-pkg').textContent = pkg;
 
@@ -1260,6 +1534,234 @@
     wireModalWhitelist();
   }
 
+  function openLodAppPickerModal() {
+    const initialTargets = parseLodTargetList(
+      (state.lodUiTargets && state.lodUiTargets.length) ? state.lodUiTargets.join(',') : state.lod.target
+    );
+    const draftSet = new Set(initialTargets.filter((p) => p !== 'all'));
+
+    openModal({
+      title: 'Select Pixel LOD Target(s)',
+      html: `
+        <p class="row-sub">Tap All Apps for global mode, or check multiple apps to apply Pixel LOD together.</p>
+        <input id="modal-lod-search" class="expressive-input" type="search" placeholder="Search app name or package ID..." autocomplete="off" />
+        <button id="modal-lod-global-btn" class="lod-global-btn${draftSet.size === 0 ? ' active' : ''}" type="button">
+          <span style="display:flex;align-items:center;gap:10px;min-width:0;">
+            <span class="app-avatar sm" aria-hidden="true"><span class="app-mono-text">ALL</span></span>
+            <span class="row-copy">
+              <span class="row-title">All Apps (Global)</span>
+              <span class="row-sub">Apply rule globally across Android</span>
+            </span>
+          </span>
+          <span class="tonal-pill">${draftSet.size === 0 ? 'Active' : 'Switch'}</span>
+        </button>
+        <div class="modal-lod-bar">
+          <span id="modal-lod-sel-meta" class="row-sub">0 apps checked</span>
+          <button id="modal-lod-clear-btn" class="pill-btn secondary compact" type="button" hidden>Clear</button>
+        </div>
+        <div id="modal-lod-status" class="row-sub" style="margin-top:6px;" hidden></div>
+        <div id="modal-lod-list" class="segmented-stack" style="max-height:270px;overflow-y:auto;margin-top:8px;"></div>
+      `,
+      actions: [
+        { label: 'Cancel', variant: 'secondary' },
+        {
+          label: 'Use All Apps',
+          variant: 'primary',
+          onClick: (close) => {
+            state.lodUiTargets = draftSet.size > 0 ? [...draftSet] : ['all'];
+            close();
+            refreshLodUI(false);
+            showToast(
+              state.lodUiTargets[0] === 'all'
+                ? 'Target: All Apps (Global)'
+                : `Selected ${state.lodUiTargets.length} ${state.lodUiTargets.length === 1 ? 'app' : 'apps'}`
+            );
+          }
+        }
+      ]
+    });
+
+    const getApplyBtn = () => {
+      const btns = document.querySelectorAll('#modal-actions .pill-btn');
+      return btns[btns.length - 1] || null;
+    };
+
+    const syncSelectionChrome = () => {
+      const count = draftSet.size;
+      const meta = $('modal-lod-sel-meta');
+      const clearBtn = $('modal-lod-clear-btn');
+      const globalBtn = $('modal-lod-global-btn');
+      const applyBtn = getApplyBtn();
+      if (meta) {
+        meta.textContent = count === 0
+          ? 'No specific app checked (Global)'
+          : `${count} ${count === 1 ? 'app' : 'apps'} checked`;
+      }
+      if (clearBtn) clearBtn.hidden = count === 0;
+      if (globalBtn) {
+        globalBtn.classList.toggle('active', count === 0);
+        const pill = globalBtn.querySelector('.tonal-pill');
+        if (pill) pill.textContent = count === 0 ? 'Active' : 'Switch';
+      }
+      if (applyBtn) {
+        applyBtn.textContent = count === 0 ? 'Use All Apps' : `Confirm (${count})`;
+      }
+    };
+
+    const renderPickerRows = (queryText = '') => {
+      const listEl = $('modal-lod-list');
+      const statusEl = $('modal-lod-status');
+      if (!listEl) return;
+
+      const q = String(queryText || '').trim().toLowerCase();
+      if (statusEl) {
+        if (state.pkgLoading) {
+          statusEl.textContent = 'Loading installed apps...';
+          statusEl.hidden = false;
+        } else if (state.pkgError) {
+          statusEl.textContent = state.pkgError;
+          statusEl.hidden = false;
+        } else {
+          statusEl.hidden = true;
+        }
+      }
+
+      const seen = new Map();
+      const addPkg = (pkg, isSys, tierBoost = 0) => {
+        if (!pkg || pkg === 'all' || seen.has(pkg)) return;
+        seen.set(pkg, {
+          pkg,
+          label: formatAppName(pkg),
+          sub: pkg,
+          isSys: !!isSys,
+          tier: tierBoost + (draftSet.has(pkg) ? 4 : 0) + (state.lod.appLevels[pkg] ? 2 : 0)
+        });
+      };
+
+      draftSet.forEach((p) => addPkg(p, false, 3));
+      Object.keys(state.lod.appLevels || {}).forEach((p) => addPkg(p, false, 2));
+      addPkg('com.dts.freefireth', false, 1);
+      addPkg('com.dts.freefiremax', false, 1);
+      state.pkgs.user.forEach((p) => addPkg(p, false, 1));
+      state.pkgs.system.forEach((p) => addPkg(p, true, 0));
+
+      const items = [];
+      for (const entry of seen.values()) {
+        if (q && !entry.label.toLowerCase().includes(q) && !entry.pkg.toLowerCase().includes(q)) continue;
+        items.push(entry);
+      }
+
+      items.sort((a, b) => {
+        if (a.tier !== b.tier) return b.tier - a.tier;
+        return a.label.localeCompare(b.label);
+      });
+
+      const trimmedQ = String(queryText || '').trim();
+      if (trimmedQ && /^[a-zA-Z][a-zA-Z0-9_.]*\.[a-zA-Z0-9_]+$/.test(trimmedQ) && !seen.has(trimmedQ)) {
+        items.unshift({
+          pkg: trimmedQ,
+          label: formatAppName(trimmedQ),
+          sub: `${trimmedQ} · Custom Package ID`,
+          isSys: false,
+          tier: 5
+        });
+      }
+
+      const slice = items.slice(0, 80);
+      listEl.innerHTML = '';
+
+      if (!slice.length) {
+        listEl.innerHTML = '<div class="seg-row"><span class="row-sub">No matching apps. Type a valid package ID (e.g. com.example.app) to add it.</span></div>';
+        return;
+      }
+
+      const frag = document.createDocumentFragment();
+      slice.forEach((entry) => {
+        const checked = draftSet.has(entry.pkg);
+        const activeLvl = state.lod.appLevels[entry.pkg] || '';
+
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = `app-list-item lod-picker-item${checked ? ' is-checked' : ''}`;
+        btn.style.margin = '0';
+        btn.setAttribute('aria-pressed', checked ? 'true' : 'false');
+
+        const badgeHtml = activeLvl
+          ? `<span class="tonal-pill ok" style="flex:0 0 auto;">+${escapeHtml(activeLvl)}</span>`
+          : '';
+
+        btn.innerHTML = `
+          <span class="app-avatar" aria-hidden="true">
+            <img class="app-icon-img" alt="" hidden />
+            <span class="app-mono-text">${escapeHtml(appInitials(entry.label))}</span>
+          </span>
+          <span class="row-copy">
+            <span class="row-title">${escapeHtml(entry.label)}</span>
+            <span class="row-sub mono">${escapeHtml(entry.sub)}</span>
+          </span>
+          ${badgeHtml}
+          <span class="lod-check-box" aria-hidden="true">
+            ${checked ? '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6L9 17l-5-5"/></svg>' : ''}
+          </span>
+        `;
+        applyAppIcon(
+          btn.querySelector('.app-icon-img'),
+          btn.querySelector('.app-mono-text'),
+          entry.pkg,
+          entry.label
+        );
+        btn.addEventListener('click', () => {
+          if (draftSet.has(entry.pkg)) draftSet.delete(entry.pkg);
+          else draftSet.add(entry.pkg);
+          const nowChecked = draftSet.has(entry.pkg);
+          btn.classList.toggle('is-checked', nowChecked);
+          btn.setAttribute('aria-pressed', nowChecked ? 'true' : 'false');
+          const box = btn.querySelector('.lod-check-box');
+          if (box) {
+            box.innerHTML = nowChecked
+              ? '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6L9 17l-5-5"/></svg>'
+              : '';
+          }
+          syncSelectionChrome();
+        });
+        frag.appendChild(btn);
+      });
+      listEl.appendChild(frag);
+    };
+
+    if ($('modal-lod-global-btn')) {
+      $('modal-lod-global-btn').addEventListener('click', () => {
+        state.lodUiTargets = ['all'];
+        closeModal();
+        refreshLodUI(false);
+        showToast('Target: All Apps (Global)');
+      });
+    }
+    if ($('modal-lod-clear-btn')) {
+      $('modal-lod-clear-btn').addEventListener('click', () => {
+        draftSet.clear();
+        syncSelectionChrome();
+        renderPickerRows($('modal-lod-search') ? $('modal-lod-search').value : '');
+      });
+    }
+
+    const searchInp = $('modal-lod-search');
+    if (searchInp) {
+      searchInp.addEventListener('input', (e) => renderPickerRows(e.target.value));
+      requestAnimationFrame(() => searchInp.focus());
+    }
+
+    syncSelectionChrome();
+    renderPickerRows('');
+    if (!state.pkgLoaded && !state.pkgLoading) {
+      loadPackages().then(() => {
+        if ($('app-modal-backdrop') && !$('app-modal-backdrop').hidden && $('modal-lod-list')) {
+          renderPickerRows($('modal-lod-search') ? $('modal-lod-search').value : '');
+        }
+      });
+    }
+  }
+
   function openCustomPackageModal() {
     openModal({
       title: 'Inspect Package ID',
@@ -1353,21 +1855,28 @@
     // Home Tab
     $('btn-home-refresh').addEventListener('click', async () => {
       showToast('Refreshing status...');
-      await Promise.all([loadStats(), loadThermalStatus(), loadLodStatus()]);
-    });
-    $('home-tile-kernel').addEventListener('click', () => openSubpage('sub-kernel'));
-    $('home-tile-root').addEventListener('click', async () => {
-      await loadStats();
-      showToast(state.bridgeReady ? 'Root bridge verified' : 'Root/CGI bridge unreachable');
+      await Promise.all([loadStats(), loadThermalStatus(), loadLodStatus(false)]);
     });
     $('btn-device-accordion').addEventListener('click', () => {
       const btn = $('btn-device-accordion');
-      const grid = $('device-info-grid');
+      const collapse = $('device-info-collapse');
       const next = btn.getAttribute('aria-expanded') !== 'true';
       btn.setAttribute('aria-expanded', String(next));
-      grid.hidden = !next;
+      if (collapse) collapse.classList.toggle('is-collapsed', !next);
     });
-    $('home-open-about').addEventListener('click', () => openSubpage('sub-about'));
+    $('home-open-about').addEventListener('click', () => {
+      switchTab('settings', true);
+      requestAnimationFrame(() => {
+        const aboutSec = $('settings-about-section');
+        if (aboutSec) {
+          aboutSec.scrollIntoView({
+            behavior: pers.scrollAnim === false ? 'auto' : 'smooth',
+            block: 'start'
+          });
+        }
+        updateScrollCollapse();
+      });
+    });
 
     // App list Tab
     $('btn-apps-search-toggle').addEventListener('click', () => {
@@ -1415,26 +1924,16 @@
     $('tweaks-open-thermal').addEventListener('click', () => openSubpage('sub-thermal'));
 
     // Pixel LOD Target & Levels
-    $('tweaks-lod-target').addEventListener('change', () => {
-      refreshLodUI(false);
-    });
-    $('tweaks-lod-custom').addEventListener('input', () => {
-      refreshLodUI(false);
-    });
+    if ($('tweaks-lod-picker-btn')) {
+      $('tweaks-lod-picker-btn').addEventListener('click', openLodAppPickerModal);
+    }
     document.querySelectorAll('#tweaks-lod-levels .seg-opt').forEach((btn) => {
       btn.addEventListener('click', async () => {
         const level = btn.dataset.level;
-        const sel = $('tweaks-lod-target');
-        let target = sel.value;
-        if (target === 'custom') {
-          target = ($('tweaks-lod-custom').value || '').trim();
-          if (!target) {
-            showToast('Enter custom package ID first');
-            $('tweaks-lod-custom').focus();
-            return;
-          }
-        }
+        const targets = (state.lodUiTargets && state.lodUiTargets.length) ? state.lodUiTargets : ['all'];
+        const target = targets.join(',');
         const isOff = level === '0';
+        const multiCount = targets[0] === 'all' ? 0 : targets.length;
         showToast(isOff ? 'Disabling Pixel LOD...' : `Applying Pixel LOD +${level}...`);
         logConsole(`$ darknius-lod ${isOff ? 'disable' : 'enable'} ${target} ${isOff ? '' : level}`, true);
         const res = await apiCall('lod_toggle', {
@@ -1443,7 +1942,12 @@
           level
         });
         logConsole(res.output || 'LOD updated.', false);
-        await Promise.all([loadStats(), loadLodStatus()]);
+        showToast(
+          isOff
+            ? (multiCount > 1 ? `Pixel LOD disabled for ${multiCount} apps` : 'Pixel LOD disabled')
+            : (multiCount > 1 ? `Pixel LOD +${level} applied to ${multiCount} apps` : `Pixel LOD +${level} applied`)
+        );
+        await Promise.all([loadStats(), loadLodStatus(false)]);
         if (state.pkgLoaded) renderAppList();
       });
     });
@@ -1731,9 +2235,7 @@
     // Settings Tab
     $('btn-settings-console').addEventListener('click', () => openSubpage('sub-logs'));
     $('settings-open-personalization').addEventListener('click', () => openSubpage('sub-personalization'));
-    $('settings-open-whitelist').addEventListener('click', openWhitelistModal);
     $('settings-open-logs').addEventListener('click', () => openSubpage('sub-logs'));
-    $('settings-open-about').addEventListener('click', () => openSubpage('sub-about'));
     $('btn-settings-clear-logs').addEventListener('click', () => {
       openModal({
         title: 'Clear Module Logs?',
@@ -1908,11 +2410,13 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
     $('btn-clear-live-term').addEventListener('click', () => {
       $('live-console-output').textContent = `[${nowTime()}] Console cleared.`;
     });
+    window.addEventListener('scroll', updateScrollCollapse, { passive: true });
   }
 
   /* Entry point */
   function init() {
     syncPersonalizationDOM();
+    updateScrollCollapse();
     bindEvents();
     loadStats();
     loadThermalStatus();
