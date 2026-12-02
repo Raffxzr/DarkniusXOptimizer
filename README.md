@@ -19,7 +19,7 @@ System maintenance and performance module for Magisk, KernelSU, and APatch.
 - **RAM Flush & Whitelist**: Clears memory with four profiles (`safe`, `aggressive`, `extreme`, `custom`) while keeping whitelisted apps alive.
 - **Cache Cleaner**: Cleans app `cache` and `code_cache` on demand or on a `crond` schedule with configurable threshold and interval.
 - **Multi-User App Freezer & Debloater**: Disables or removes system/user apps across profiles, including Magisk `.replace` masking.
-- **WebUI**: Runs through KernelSU/APatch native root bridge or the local HTTP CGI server at `http://127.0.0.1:8899`.
+- **KernelSU WebUI**: Runs natively inside KernelSU Next / KernelSU WebUI manager.
 
 ## Commands (`su`)
 
@@ -35,13 +35,12 @@ System maintenance and performance module for Magisk, KernelSU, and APatch.
 | Clean Cache | `su -c cleaner` | Run cache cleanup immediately |
 | Freeze / Unfreeze | `su -c darknius-freeze <freeze\|unfreeze> <pkg> --user all` | Toggle app state per user or all |
 | Debloat / Restore | `su -c darknius-debloat <remove\|restore> <pkg> --user all` | Add `--systemless` for `.replace` |
-| WebUI | `su -c darknius-webui open` | Start CGI server and open UI |
 
 ## Installation
 
 1. Download `DarkniusXOptimizer-v*.zip` from [Releases](https://github.com/Raffxzr/DarkniusXOptimizer/releases).
-2. Flash it in Magisk, KernelSU, or APatch (configs from older `RaffOptimizer` installs migrate automatically).
-3. Reboot, then open the WebUI from your root manager or at `http://127.0.0.1:8899`.
+2. Flash it in KernelSU Next / KernelSU (also supports Magisk & APatch).
+3. Reboot, then open the WebUI directly from your KernelSU Next module list.
 
 ## Build
 

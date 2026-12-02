@@ -28,9 +28,8 @@ get_mem_info() {
   }' /proc/meminfo
 }
 
-show_toast() {
+notify_system() {
   local msg="$1"
-  am startservice -n "com.android.showtoast/.ShowToastService" --es "text" "$msg" >/dev/null 2>&1 || true
   cmd notification post -S bigtext -t "DarkniusX" "darknius_flush" "$msg" >/dev/null 2>&1 || true
 }
 
@@ -90,4 +89,4 @@ native_flush "$mode"
 after_mem=$(get_mem_info)
 msg="DarkniusX Flush ($mode) done. RAM: $after_mem"
 echo "[$(date +'%Y-%m-%d %H:%M:%S')] $msg" | tee -a "$LOGFILE"
-show_toast "$msg"
+notify_system "$msg"

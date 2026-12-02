@@ -23,9 +23,8 @@ usage() {
   echo "  doze [on|off]         - Toggle Smart Screen-Off Deep Sleep"
   echo "  freeze [args...]      - Multi-user APK freezer (see: darknius freeze)"
   echo "  debloat [args...]     - System & user APK debloater (see: darknius debloat)"
-  echo "  webui [start|stop|open]- Manage WebUI server (http://127.0.0.1:8899)"
   echo "  status                - View complete device & optimizer status"
-  echo "=========================================================="
+  echo ""
 }
 
 cmd="$1"
@@ -58,9 +57,6 @@ case "$cmd" in
     ;;
   debloat)
     /system/bin/darknius-debloat "$@"
-    ;;
-  webui)
-    /system/bin/darknius-webui "$@"
     ;;
   status)
     echo "=== DarkniusX System Status ==="
