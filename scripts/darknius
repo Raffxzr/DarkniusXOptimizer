@@ -7,9 +7,7 @@ VERSION=$(sed -n 's/^version=//p' "$PROPFILE" 2>/dev/null | tr -d '\r')
 [ -z "$VERSION" ] && VERSION="v1.8-beta"
 
 usage() {
-  echo "=========================================================="
-  echo "       DarkniusX Optimizer $VERSION by Raffxzr           "
-  echo "=========================================================="
+  echo "DarkniusX Optimizer $VERSION by Raffxzr"
   echo "Usage: darknius <command> [args...]"
   echo "Alias: dx <command>"
   echo ""

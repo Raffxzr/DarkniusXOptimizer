@@ -1,9 +1,7 @@
 #!/system/bin/sh
-MODDIR="/data/adb/modules/DarkniusXOptimizer"
-[ ! -d "$MODDIR" ] && MODDIR="/data/adb/modules/RaffOptimizer"
-PROPFILE="${MODDIR}/module.prop"
 RUNDIR="/data/adb/darkniusx/run"
 LOGFILE="${RUNDIR}/cleaner.log"
+LAST_FILE="${RUNDIR}/cleaner_last"
 mkdir -p "${RUNDIR}"
 
 current_time=$(date +"%I:%M %P")
@@ -44,11 +42,7 @@ cleaner() {
     total_cache="${total} KB"
   fi
 
-  escaped_total_cache=$(printf '%s\n' "${total_cache}" | sed -e 's/[\/&]/\\&/g')
-
-  if [ -f "$PROPFILE" ]; then
-    sed -Ei "s/^description=.*/description=[ $current_time | Cleaned Cache: ${escaped_total_cache} ] DarkniusX Optimizer/g" "$PROPFILE"
-  fi
+  printf '%s | Cleaned: %s\n' "$current_time" "$total_cache" > "$LAST_FILE"
 
   log info "Total Cache Cleaned: ${total_cache}"
   log info "Done."

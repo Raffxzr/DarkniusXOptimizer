@@ -1,9 +1,6 @@
 #!/system/bin/sh
 moddir="/data/adb/modules/DarkniusXOptimizer"
-[ ! -d "$moddir" ] && moddir="/data/adb/modules/RaffOptimizer"
-
 scripts_dir="/data/adb/darkniusx/cleaner"
-[ ! -d "$scripts_dir" ] && scripts_dir="/data/adb/raffoptimizer/cleaner"
 log_file="/data/adb/darkniusx/run/cleaner.log"
 service_log="/data/adb/darkniusx/run/service.log"
 

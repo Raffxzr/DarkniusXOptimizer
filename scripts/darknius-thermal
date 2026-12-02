@@ -2,7 +2,6 @@
 # DarkniusX - Darknius Thermal Killer Engine
 
 MODDIR="/data/adb/modules/DarkniusXOptimizer"
-[ ! -d "$MODDIR" ] && MODDIR="/data/adb/modules/RaffOptimizer"
 DATA_DIR="/data/adb/darkniusx"
 CONFIG_DIR="${DATA_DIR}/config"
 RUN_DIR="${DATA_DIR}/run"
