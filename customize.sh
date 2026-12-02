@@ -3,7 +3,7 @@ SKIPUNZIP=1
 ASH_STANDALONE=1
 
 VERSION=$(sed -n 's/^version=//p' "$MODPATH/module.prop" 2>/dev/null | tr -d '\r')
-[ -z "$VERSION" ] && VERSION="v1.8-beta"
+[ -z "$VERSION" ] && VERSION="v1.8"
 
 if [ "$BOOTMODE" != true ]; then
   ui_print "! Install via KernelSU Next, KernelSU, Magisk, or APatch."

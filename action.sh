@@ -1,7 +1,7 @@
 #!/system/bin/sh
 MODDIR="/data/adb/modules/DarkniusXOptimizer"
 VERSION=$(sed -n 's/^version=//p' "$MODDIR/module.prop" 2>/dev/null | tr -d '\r')
-[ -z "$VERSION" ] && VERSION="v1.8-beta"
+[ -z "$VERSION" ] && VERSION="v1.8"
 
 echo "DarkniusX Optimizer $VERSION"
 

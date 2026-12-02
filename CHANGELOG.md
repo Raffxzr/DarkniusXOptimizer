@@ -1,18 +1,20 @@
 # DarkniusX Optimizer Changelog
 
-## [v1.8-beta] - Multi-App Pixel LOD, App Icons & WebUI Polish
+## [v1.8] - App Icons, Whitelist App Picker & KernelSU Next WebUI
 
 ### Added
-- Added real Android application icons in `App list`, `App settings`, and `Pixel LOD` pickers via KernelSU `ksu://icon/<package>` with monogram fallbacks outside KernelSU WebView.
+- Added real Android application icons in `App list`, `App settings`, `Pixel LOD`, and `Flush RAM Whitelist` pickers via KernelSU `ksu://icon/<package>` (`$packageManager.getApplicationIcon` fallback and monogram placeholder).
 - Added native application label resolution (`window.ksu.getPackagesInfo` / `$packageManager.getApplicationLabel`) and improved package-name formatting (skipping `.global` / region suffixes) so titles like **Wuthering Waves** appear clearly.
-- Added multi-app selection for `Pixel LOD Scaler` (`darknius-lod`), syncing comma-separated packages and matching ANGLE driver selections across both WebUI and reboot persistence in `service.sh`.
+- Added searchable installed-app pickers for both `Pixel LOD Scaler` (multi-app + `darknius-lod`) and `Flush RAM Whitelist` (`All`, `User Apps`, `Protected` filters + instant tap-to-toggle + custom package ID fallback).
+- Added a Home top-right shortcut to `Execution Console & Logs` and battery-saving 1-second auto-refresh active only while viewing the `Home` tab.
 
 ### Changed
-- Upgraded top headers to sticky collapsible bars with enlarged dynamic titles (`DarkniusX`, `App list`, `Tweaks`, `Settings`), removed the circular `DX` logo chip, and added modern tab/subpage animations.
-- Refined `Home` to show real `Root Access: Granted / Not Granted` status, separated `RAM usage` and `ZRAM usage` tiles with progress bars, deduplicated device names, and removed the redundant quick-tile row.
-- Inlined the `About` section directly inside `Settings`, removed legacy preview mini-tiles and the Settings whitelist shortcut row, and replaced Tweaks quick-target pills with the searchable multi-select card.
+- Standardized WebUI exclusively on the KernelSU Next / KernelSU native root bridge and replaced `ShowToast.apk` with native `cmd notification post` notifications (`scripts/darknius-flush`).
+- Upgraded top headers to borderless collapsible bars matching AZenith motion, added staggered `.is-entering` animations, separated maintainer and contributor credits with GitHub / Telegram links, and replaced `Cron` wording with plain auto-clean schedule labels.
+- Streamlined `customize.sh`, GMS Doze XML patching, and cleaner status reporting (recording last cleanup in `/data/adb/darkniusx/run/cleaner_last` instead of rewriting `module.prop`).
 
 ### Fixed
+- Fixed Chromium WebView skipping `ksu://icon/` requests due to `<img hidden loading="lazy">`, crossfading loaded icons cleanly over monograms.
 - Fixed text-wrapping splits on URLs, package identifiers, metadata rows, and paired Tweaks action tiles (`Run Fstrim`, `Clean Cache`).
 
 ---

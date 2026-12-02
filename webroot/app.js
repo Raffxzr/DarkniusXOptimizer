@@ -321,7 +321,7 @@
           device: cleanDeviceName(dev),
           android: r ? `Android ${r}${s ? ' (SDK ' + s + ')' : ''}` : 'Android N/A',
           arch: (abi || '').trim() || 'arm64',
-          mod_ver: `${(modVer || '').trim() || 'v1.8-beta'} (build ${(modVc || '').trim() || '179'})`,
+          mod_ver: `${(modVer || '').trim() || 'v1.8'} (build ${(modVc || '').trim() || '180'})`,
           users: (users || '').trim() || '0:Owner',
           service: svc,
           pid,
@@ -1067,7 +1067,7 @@
         if ($('info-kernel')) $('info-kernel').textContent = data.kernel || 'Unknown';
         if ($('info-device')) $('info-device').textContent = cleanDeviceName(data.device);
         if ($('info-android')) $('info-android').textContent = data.android || 'Android N/A';
-        if ($('info-modver')) $('info-modver').textContent = data.mod_ver || 'v1.8-beta (build 179)';
+        if ($('info-modver')) $('info-modver').textContent = data.mod_ver || 'v1.8 (build 180)';
         if ($('info-mem')) $('info-mem').textContent = memParsed.text;
         if ($('info-ram-pct')) $('info-ram-pct').textContent = memParsed.disabled ? 'N/A' : `${memParsed.pct}%`;
         if ($('info-ram-bar')) $('info-ram-bar').style.width = `${memParsed.disabled ? 0 : memParsed.pct}%`;
@@ -1077,10 +1077,10 @@
         if ($('info-arch-vm')) $('info-arch-vm').textContent = `${data.arch || 'arm64'} · ${data.vm || 'Balance (60)'}`;
         if ($('info-profiles')) $('info-profiles').textContent = (data.users || '0:Owner').replace(/,/g, ', ');
 
-        if ($('settings-ver-badge')) $('settings-ver-badge').textContent = data.mod_ver || 'v1.8-beta (179)';
+        if ($('settings-ver-badge')) $('settings-ver-badge').textContent = data.mod_ver || 'v1.8 (180)';
         if ($('settings-bridge-val')) $('settings-bridge-val').textContent = `Raffxzr · KernelSU Next (${rootGranted ? 'Root' : 'Limited'})`;
         if ($('settings-users-val')) $('settings-users-val').textContent = (data.users || '0:Owner').replace(/,/g, ', ');
-        if ($('about-version')) $('about-version').textContent = `Version ${data.mod_ver || 'v1.8-beta (build 179)'}`;
+        if ($('about-version')) $('about-version').textContent = `Version ${data.mod_ver || 'v1.8 (build 180)'}`;
 
         const thermText = data.thermal || 'Stock';
         const thermOn = /killed|auto|active|spoof/i.test(thermText) && !/stock/i.test(thermText);
@@ -1557,60 +1557,255 @@
     });
   }
 
+  function syncSelectableRow(btn, checked, badgeText = '') {
+    btn.classList.toggle('is-checked', checked);
+    btn.setAttribute('aria-pressed', checked ? 'true' : 'false');
+    const box = btn.querySelector('.lod-check-box');
+    if (box) {
+      box.innerHTML = checked
+        ? '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6L9 17l-5-5"/></svg>'
+        : '';
+    }
+    const pill = btn.querySelector('.picker-state-pill');
+    if (pill) {
+      if (badgeText) {
+        pill.textContent = badgeText;
+        pill.hidden = false;
+      } else {
+        pill.textContent = '';
+        pill.hidden = true;
+      }
+    }
+  }
+
+  function createSelectableAppRow({ pkg, label, sub, checked = false, badgeText = '', onToggle }) {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = `app-list-item lod-picker-item${checked ? ' is-checked' : ''}`;
+    btn.style.margin = '0';
+    btn.setAttribute('aria-pressed', checked ? 'true' : 'false');
+    btn.innerHTML = `
+      <span class="app-avatar" aria-hidden="true">
+        <img class="app-icon-img" alt="" />
+        <span class="app-mono-text">${escapeHtml(appInitials(label))}</span>
+      </span>
+      <span class="row-copy">
+        <span class="row-title">${escapeHtml(label)}</span>
+        <span class="row-sub mono">${escapeHtml(sub)}</span>
+      </span>
+      <span class="tonal-pill ok picker-state-pill" style="flex:0 0 auto;"${badgeText ? '' : ' hidden'}>${escapeHtml(badgeText)}</span>
+      <span class="lod-check-box" aria-hidden="true">
+        ${checked ? '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6L9 17l-5-5"/></svg>' : ''}
+      </span>
+    `;
+    applyAppIcon(
+      btn.querySelector('.app-icon-img'),
+      btn.querySelector('.app-mono-text'),
+      pkg,
+      label
+    );
+    if (onToggle) btn.addEventListener('click', () => onToggle(btn));
+    return btn;
+  }
+
   async function openWhitelistModal() {
     await loadWhitelist();
-    const renderBody = () => {
-      const pkgs = [...state.whitelist].sort();
-      const chips = pkgs.length
-        ? pkgs.map((p) => `
-          <div class="seg-row" style="min-height:46px;padding:8px 12px;">
-            <span class="row-copy"><span class="row-title mono" style="font-size:0.8rem;">${escapeHtml(p)}</span></span>
-            <button class="pill-btn secondary compact modal-wl-del" type="button" data-pkg="${escapeHtml(p)}">Remove</button>
-          </div>`).join('')
-        : '<p class="row-sub">No packages currently protected.</p>';
-
-      return `
-        <p>Apps in whitelist stay alive during RAM Flush (Reborn).</p>
-        <div class="dual-btn-row" style="align-items:center;">
-          <input id="modal-wl-input" class="expressive-input" type="text" placeholder="Package ID (e.g. com.whatsapp)" style="flex:1 1 180px;" />
-          <button id="modal-wl-add-btn" class="pill-btn primary compact" type="button" style="flex:0 0 auto;">Add</button>
-        </div>
-        <div id="modal-wl-list" class="segmented-stack" style="max-height:240px;overflow-y:auto;">${chips}</div>
-      `;
-    };
+    // Snapshot initial whitelist order so rows do not jump under the user's thumb while toggling.
+    const pinnedOnOpen = new Set(state.whitelist);
+    const busyPkgs = new Set();
+    let scopeFilter = 'all';
 
     openModal({
       title: 'Flush RAM Whitelist',
-      html: renderBody(),
+      html: `
+        <p class="row-sub">Tap apps on your device to keep them alive during RAM Flush (Reborn).</p>
+        <label class="sr-only" for="modal-wl-search">Search installed apps or type package ID</label>
+        <input id="modal-wl-search" class="expressive-input" type="search" placeholder="Search app name or package ID..." autocomplete="off" />
+        <div id="modal-wl-filters" class="segmented-pill-strip" role="group" aria-label="Filter whitelist apps">
+          <button class="seg-opt active" type="button" data-wl-scope="all" aria-pressed="true">All</button>
+          <button class="seg-opt" type="button" data-wl-scope="user" aria-pressed="false">User Apps</button>
+          <button class="seg-opt" type="button" data-wl-scope="protected" aria-pressed="false">Protected</button>
+        </div>
+        <div class="modal-lod-bar">
+          <span id="modal-wl-meta" class="row-sub">0 apps protected</span>
+        </div>
+        <div id="modal-wl-status" class="row-sub" style="margin-top:4px;" hidden></div>
+        <div id="modal-wl-list" class="segmented-stack" style="max-height:270px;overflow-y:auto;margin-top:4px;"></div>
+      `,
       actions: [{ label: 'Done', variant: 'primary' }]
     });
 
-    const wireModalWhitelist = () => {
-      const addBtn = $('modal-wl-add-btn');
-      const inp = $('modal-wl-input');
-      if (addBtn && inp) {
-        addBtn.addEventListener('click', async () => {
-          const pkg = inp.value.trim();
-          if (!pkg) return;
-          const res = await apiCall('whitelist_add', { pkg });
-          await loadWhitelist();
-          showToast(res.output || `Added ${pkg}`);
-          $('modal-body').innerHTML = renderBody();
-          wireModalWhitelist();
+    const syncWhitelistChrome = () => {
+      const count = state.whitelist.size;
+      const meta = $('modal-wl-meta');
+      if (meta) {
+        meta.textContent = count === 0
+          ? 'No apps protected yet'
+          : `${count} ${count === 1 ? 'app' : 'apps'} protected`;
+      }
+      const protTab = document.querySelector('#modal-wl-filters .seg-opt[data-wl-scope="protected"]');
+      if (protTab) {
+        protTab.textContent = count > 0 ? `Protected (${count})` : 'Protected';
+      }
+    };
+
+    const togglePackageWhitelist = async (pkg, label, btn) => {
+      if (!pkg || busyPkgs.has(pkg)) return;
+      const wantAdd = !state.whitelist.has(pkg);
+      busyPkgs.add(pkg);
+      if (btn) btn.disabled = true;
+
+      const res = await apiCall(wantAdd ? 'whitelist_add' : 'whitelist_remove', { pkg });
+      await loadWhitelist();
+      busyPkgs.delete(pkg);
+
+      const confirmed = state.whitelist.has(pkg);
+      if (btn) {
+        btn.disabled = false;
+        syncSelectableRow(btn, confirmed, '');
+      }
+      if (state.activeAppPkg === pkg && $('sw-appset-whitelist')) {
+        $('sw-appset-whitelist').checked = confirmed;
+      }
+      if (state.pkgLoaded && $('apps-list-stack')) {
+        renderAppList();
+      }
+      syncWhitelistChrome();
+
+      if (res && res.status === 'ok') {
+        showToast(confirmed ? `Whitelisted ${label}` : `Removed ${label} from whitelist`);
+      } else {
+        showToast((res && res.output) || 'Unable to update whitelist');
+      }
+
+      if (scopeFilter === 'protected' && !confirmed) {
+        renderWhitelistRows($('modal-wl-search') ? $('modal-wl-search').value : '');
+      }
+    };
+
+    const renderWhitelistRows = (queryText = '') => {
+      const listEl = $('modal-wl-list');
+      const statusEl = $('modal-wl-status');
+      if (!listEl) return;
+
+      const q = String(queryText || '').trim().toLowerCase();
+      if (statusEl) {
+        if (state.pkgLoading) {
+          statusEl.textContent = 'Loading installed apps from device...';
+          statusEl.hidden = false;
+        } else if (state.pkgError) {
+          statusEl.textContent = `${state.pkgError} You can still type a package ID above.`;
+          statusEl.hidden = false;
+        } else {
+          statusEl.hidden = true;
+        }
+      }
+
+      const seen = new Map();
+      const addPkg = (pkg, isSys, baseTier) => {
+        if (!pkg || seen.has(pkg)) return;
+        seen.set(pkg, {
+          pkg,
+          label: formatAppName(pkg),
+          sub: pkg,
+          isSys: !!isSys,
+          tier: baseTier + (pinnedOnOpen.has(pkg) ? 4 : 0)
+        });
+      };
+
+      state.whitelist.forEach((p) => addPkg(p, state.pkgs.system.includes(p), 3));
+      state.pkgs.user.forEach((p) => addPkg(p, false, 2));
+      state.pkgs.system.forEach((p) => addPkg(p, true, 0));
+
+      const items = [];
+      for (const entry of seen.values()) {
+        if (scopeFilter === 'user' && entry.isSys) continue;
+        if (scopeFilter === 'protected' && !state.whitelist.has(entry.pkg)) continue;
+        if (q && !entry.label.toLowerCase().includes(q) && !entry.pkg.toLowerCase().includes(q)) continue;
+        items.push(entry);
+      }
+
+      items.sort((a, b) => {
+        if (a.tier !== b.tier) return b.tier - a.tier;
+        return a.label.localeCompare(b.label);
+      });
+
+      const trimmedQ = String(queryText || '').trim();
+      if (trimmedQ && /^[a-zA-Z][a-zA-Z0-9_.]*\.[a-zA-Z0-9_]+$/.test(trimmedQ) && !seen.has(trimmedQ)) {
+        items.unshift({
+          pkg: trimmedQ,
+          label: formatAppName(trimmedQ),
+          sub: `${trimmedQ} · Custom Package ID`,
+          isSys: false,
+          tier: 5
         });
       }
-      document.querySelectorAll('.modal-wl-del').forEach((b) => {
-        b.addEventListener('click', async () => {
-          const pkg = b.dataset.pkg;
-          await apiCall('whitelist_remove', { pkg });
-          await loadWhitelist();
-          showToast(`Removed ${pkg}`);
-          $('modal-body').innerHTML = renderBody();
-          wireModalWhitelist();
+
+      const slice = items.slice(0, 80);
+      listEl.innerHTML = '';
+
+      if (!slice.length) {
+        const emptyMsg = scopeFilter === 'protected' && !q
+          ? 'No protected apps yet. Switch to All or search to whitelist an app.'
+          : 'No matching apps. Type a valid package ID (e.g. com.whatsapp) above to add it.';
+        listEl.innerHTML = `<div class="seg-row"><span class="row-sub">${escapeHtml(emptyMsg)}</span></div>`;
+        return;
+      }
+
+      const frag = document.createDocumentFragment();
+      slice.forEach((entry) => {
+        const checked = state.whitelist.has(entry.pkg);
+        const btn = createSelectableAppRow({
+          pkg: entry.pkg,
+          label: entry.label,
+          sub: entry.sub,
+          checked,
+          badgeText: '',
+          onToggle: (rowBtn) => togglePackageWhitelist(entry.pkg, entry.label, rowBtn)
         });
+        frag.appendChild(btn);
       });
+      listEl.appendChild(frag);
     };
-    wireModalWhitelist();
+
+    document.querySelectorAll('#modal-wl-filters .seg-opt').forEach((tabBtn) => {
+      tabBtn.addEventListener('click', () => {
+        scopeFilter = tabBtn.dataset.wlScope || 'all';
+        document.querySelectorAll('#modal-wl-filters .seg-opt').forEach((b) => {
+          const active = b === tabBtn;
+          b.classList.toggle('active', active);
+          b.setAttribute('aria-pressed', active ? 'true' : 'false');
+        });
+        renderWhitelistRows($('modal-wl-search') ? $('modal-wl-search').value : '');
+      });
+    });
+
+    const searchInp = $('modal-wl-search');
+    if (searchInp) {
+      searchInp.addEventListener('input', (e) => renderWhitelistRows(e.target.value));
+      searchInp.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter') {
+          const val = searchInp.value.trim();
+          if (val && /^[a-zA-Z][a-zA-Z0-9_.]*\.[a-zA-Z0-9_]+$/.test(val) && !state.whitelist.has(val)) {
+            e.preventDefault();
+            togglePackageWhitelist(val, formatAppName(val), null).then(() => {
+              if ($('modal-wl-list')) renderWhitelistRows(searchInp.value);
+            });
+          }
+        }
+      });
+      requestAnimationFrame(() => searchInp.focus());
+    }
+
+    syncWhitelistChrome();
+    renderWhitelistRows('');
+    if (!state.pkgLoaded && !state.pkgLoading) {
+      loadPackages().then(() => {
+        if ($('app-modal-backdrop') && !$('app-modal-backdrop').hidden && $('modal-wl-list')) {
+          renderWhitelistRows($('modal-wl-search') ? $('modal-wl-search').value : '');
+        }
+      });
+    }
   }
 
   function openLodAppPickerModal() {
@@ -1623,6 +1818,7 @@
       title: 'Select Pixel LOD Target(s)',
       html: `
         <p class="row-sub">Tap All Apps for global mode, or check multiple apps to apply Pixel LOD together.</p>
+        <label class="sr-only" for="modal-lod-search">Search installed apps or type package ID</label>
         <input id="modal-lod-search" class="expressive-input" type="search" placeholder="Search app name or package ID..." autocomplete="off" />
         <button id="modal-lod-global-btn" class="lod-global-btn${draftSet.size === 0 ? ' active' : ''}" type="button">
           <span style="display:flex;align-items:center;gap:10px;min-width:0;">
@@ -1758,50 +1954,18 @@
       slice.forEach((entry) => {
         const checked = draftSet.has(entry.pkg);
         const activeLvl = state.lod.appLevels[entry.pkg] || '';
-
-        const btn = document.createElement('button');
-        btn.type = 'button';
-        btn.className = `app-list-item lod-picker-item${checked ? ' is-checked' : ''}`;
-        btn.style.margin = '0';
-        btn.setAttribute('aria-pressed', checked ? 'true' : 'false');
-
-        const badgeHtml = activeLvl
-          ? `<span class="tonal-pill ok" style="flex:0 0 auto;">+${escapeHtml(activeLvl)}</span>`
-          : '';
-
-        btn.innerHTML = `
-          <span class="app-avatar" aria-hidden="true">
-            <img class="app-icon-img" alt="" />
-            <span class="app-mono-text">${escapeHtml(appInitials(entry.label))}</span>
-          </span>
-          <span class="row-copy">
-            <span class="row-title">${escapeHtml(entry.label)}</span>
-            <span class="row-sub mono">${escapeHtml(entry.sub)}</span>
-          </span>
-          ${badgeHtml}
-          <span class="lod-check-box" aria-hidden="true">
-            ${checked ? '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6L9 17l-5-5"/></svg>' : ''}
-          </span>
-        `;
-        applyAppIcon(
-          btn.querySelector('.app-icon-img'),
-          btn.querySelector('.app-mono-text'),
-          entry.pkg,
-          entry.label
-        );
-        btn.addEventListener('click', () => {
-          if (draftSet.has(entry.pkg)) draftSet.delete(entry.pkg);
-          else draftSet.add(entry.pkg);
-          const nowChecked = draftSet.has(entry.pkg);
-          btn.classList.toggle('is-checked', nowChecked);
-          btn.setAttribute('aria-pressed', nowChecked ? 'true' : 'false');
-          const box = btn.querySelector('.lod-check-box');
-          if (box) {
-            box.innerHTML = nowChecked
-              ? '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6L9 17l-5-5"/></svg>'
-              : '';
+        const btn = createSelectableAppRow({
+          pkg: entry.pkg,
+          label: entry.label,
+          sub: entry.sub,
+          checked,
+          badgeText: activeLvl ? `+${activeLvl}` : '',
+          onToggle: (rowBtn) => {
+            if (draftSet.has(entry.pkg)) draftSet.delete(entry.pkg);
+            else draftSet.add(entry.pkg);
+            syncSelectableRow(rowBtn, draftSet.has(entry.pkg), activeLvl ? `+${activeLvl}` : '');
+            syncSelectionChrome();
           }
-          syncSelectionChrome();
         });
         frag.appendChild(btn);
       });
