@@ -74,7 +74,9 @@
     activeAppPkg: null,
     activeAppIsSys: false,
     lastFocusEl: null,
-    toastTimer: null
+    toastTimer: null,
+    homePollTimer: null,
+    statsInFlight: false
   };
 
   /* Utilities */
@@ -128,7 +130,7 @@
     pre.scrollTop = pre.scrollHeight;
   }
 
-  /* Bridge (KSU and HTTP CGI) */
+  /* KernelSU WebUI shell bridge */
   function runShell(cmd) {
     return new Promise((resolve) => {
       if (!hasKsuBridge()) {
@@ -185,30 +187,84 @@
   }
 
   function applyAppIcon(imgEl, monoEl, pkg, label) {
+    const wrap = (imgEl && imgEl.parentElement) || (monoEl && monoEl.parentElement) || null;
+    if (wrap) wrap.classList.remove('has-icon');
     if (monoEl) {
       monoEl.textContent = pkg === 'all' ? 'ALL' : appInitials(label || pkg);
       monoEl.hidden = false;
     }
     if (!imgEl) return;
 
-    if (!pkg || pkg === 'all' || !hasKsuBridge() || state.failedIcons.has(pkg)) {
-      imgEl.hidden = true;
+    // Never keep hidden or loading="lazy" on WebView app icons, or Chromium skips ksu://icon fetches.
+    imgEl.hidden = false;
+    imgEl.removeAttribute('loading');
+    imgEl.classList.remove('loaded');
+
+    if (!pkg || pkg === 'all' || state.failedIcons.has(pkg)) {
+      imgEl.onload = null;
+      imgEl.onerror = null;
+      imgEl.dataset.pkg = '';
       imgEl.removeAttribute('src');
       return;
     }
 
-    imgEl.decoding = 'async';
-    imgEl.loading = 'lazy';
-    imgEl.onload = () => {
-      imgEl.hidden = false;
-      if (monoEl) monoEl.hidden = true;
+    const markLoaded = () => {
+      if (imgEl.dataset.pkg !== pkg) return;
+      imgEl.classList.add('loaded');
+      if (wrap) wrap.classList.add('has-icon');
     };
-    imgEl.onerror = () => {
+
+    const markFailed = () => {
+      if (imgEl.dataset.pkg !== pkg) return;
       state.failedIcons.add(pkg);
-      imgEl.hidden = true;
-      if (monoEl) monoEl.hidden = false;
+      imgEl.classList.remove('loaded');
+      if (wrap) wrap.classList.remove('has-icon');
     };
-    imgEl.src = `ksu://icon/${encodeURIComponent(pkg)}`;
+
+    imgEl.dataset.pkg = pkg;
+    imgEl.decoding = 'async';
+    let triedPmFallback = false;
+
+    const tryPackageManagerIcon = () => {
+      if (typeof window.$packageManager === 'undefined' || typeof window.$packageManager.getApplicationIcon !== 'function') {
+        return false;
+      }
+      try {
+        const iconData = window.$packageManager.getApplicationIcon(pkg);
+        if (iconData && typeof iconData === 'string') {
+          imgEl.src = iconData;
+          return true;
+        }
+      } catch (_) {}
+      return false;
+    };
+
+    imgEl.onload = () => {
+      if (imgEl.naturalWidth > 0) markLoaded();
+      else imgEl.onerror();
+    };
+
+    imgEl.onerror = () => {
+      if (imgEl.dataset.pkg !== pkg) return;
+      if (!triedPmFallback) {
+        triedPmFallback = true;
+        if (tryPackageManagerIcon()) return;
+      }
+      markFailed();
+    };
+
+    if (hasKsuBridge()) {
+      imgEl.src = `ksu://icon/${encodeURIComponent(pkg)}`;
+      if (imgEl.complete && imgEl.naturalWidth > 0) markLoaded();
+      return;
+    }
+
+    triedPmFallback = true;
+    if (tryPackageManagerIcon()) {
+      if (imgEl.complete && imgEl.naturalWidth > 0) markLoaded();
+      return;
+    }
+    markFailed();
   }
 
   async function apiCall(action, params = {}) {
@@ -224,10 +280,10 @@
           runShell('getprop ro.build.version.release 2>/dev/null'),
           runShell('getprop ro.build.version.sdk 2>/dev/null'),
           runShell('getprop ro.product.cpu.abi 2>/dev/null'),
-          runShell("sed -n 's/^version=//p' /data/adb/modules/DarkniusXOptimizer/module.prop /data/adb/modules/RaffOptimizer/module.prop 2>/dev/null | head -n 1"),
-          runShell("sed -n 's/^versionCode=//p' /data/adb/modules/DarkniusXOptimizer/module.prop /data/adb/modules/RaffOptimizer/module.prop 2>/dev/null | head -n 1"),
+          runShell("sed -n 's/^version=//p' /data/adb/modules/DarkniusXOptimizer/module.prop 2>/dev/null | head -n 1"),
+          runShell("sed -n 's/^versionCode=//p' /data/adb/modules/DarkniusXOptimizer/module.prop 2>/dev/null | head -n 1"),
           runShell("pm list users 2>/dev/null | grep 'UserInfo{' | sed -E 's/.*UserInfo\\{([0-9]+):([^:]+):.*/\\1:\\2/' | tr '\\n' ',' | sed 's/,$//'"),
-          runShell("ps -ef 2>/dev/null | grep -E 'crond -c /data/adb/(darkniusx|raffoptimizer)/run' | grep -v grep | awk '{print $2}' | head -n 1"),
+          runShell("ps -ef 2>/dev/null | grep -E 'crond -c /data/adb/darkniusx/run' | grep -v grep | awk '{print $2}' | head -n 1"),
           runShell('cat /data/adb/darkniusx/run/thermal.pid 2>/dev/null'),
           runShell('/system/bin/darknius-lod status-badge 2>/dev/null'),
           runShell('/system/bin/darknius-thermal status-badge 2>/dev/null'),
@@ -420,19 +476,11 @@
       }
     }
 
-    const qs = new URLSearchParams({ action, ...params }).toString();
-    try {
-      const res = await fetch(`/cgi-bin/api.sh?${qs}`, { cache: 'no-store' });
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      const text = await res.text();
-      return JSON.parse(text);
-    } catch (_) {
-      return {
-        status: 'error',
-        offline: true,
-        output: 'Root/CGI bridge unavailable. Run "su -c darknius-webui" or open inside KernelSU/APatch/MMRL WebUI.'
-      };
-    }
+    return {
+      status: 'error',
+      offline: true,
+      output: 'KernelSU WebUI bridge unavailable. Open inside KernelSU Next / KernelSU app.'
+    };
   }
 
   /* Personalization state and theme sync */
@@ -577,16 +625,38 @@
 
   function clearViewAnimations() {
     [...ROOT_TABS.map((t) => $(`tab-${t}`)), ...SUB_IDS.map((id) => $(id))].forEach((el) => {
-      if (el) el.classList.remove('anim-fwd', 'anim-bwd', 'anim-sub');
+      if (el) el.classList.remove('anim-fwd', 'anim-bwd', 'anim-sub', 'is-entering');
     });
   }
 
   function animateViewIn(el, animClass) {
-    if (!el || !animClass || pers.scrollAnim === false) return;
-    el.classList.remove('anim-fwd', 'anim-bwd', 'anim-sub');
+    if (!el || pers.scrollAnim === false) return;
+    el.classList.remove('anim-fwd', 'anim-bwd', 'anim-sub', 'is-entering');
     void el.offsetWidth;
-    el.classList.add(animClass);
-    el.addEventListener('animationend', () => el.classList.remove(animClass), { once: true });
+    if (animClass) el.classList.add(animClass);
+    el.classList.add('is-entering');
+    // Wait slightly longer than the longest stagger child animation (120ms delay + 320ms duration)
+    // because child animationend bubbles up to the view container.
+    clearTimeout(el._enterTimer);
+    el._enterTimer = setTimeout(() => {
+      el.classList.remove('anim-fwd', 'anim-bwd', 'anim-sub', 'is-entering');
+    }, 520);
+  }
+
+  function syncHomePolling() {
+    const active = state.currentTab === 'home'
+      && state.subStack.length === 0
+      && document.visibilityState !== 'hidden';
+    if (active && !state.homePollTimer) {
+      state.homePollTimer = setInterval(() => {
+        if (state.currentTab === 'home' && state.subStack.length === 0 && document.visibilityState !== 'hidden') {
+          loadStats();
+        }
+      }, 1000);
+    } else if (!active && state.homePollTimer) {
+      clearInterval(state.homePollTimer);
+      state.homePollTimer = null;
+    }
   }
 
   function hideAllViews() {
@@ -631,7 +701,10 @@
       updateScrollCollapse();
     }
 
-    if (tabId === 'apps' && !state.pkgLoaded && !state.pkgLoading) {
+    syncHomePolling();
+    if (tabId === 'home') {
+      loadStats();
+    } else if (tabId === 'apps' && !state.pkgLoaded && !state.pkgLoading) {
       loadPackages();
     }
   }
@@ -652,6 +725,7 @@
 
     window.scrollTo({ top: 0, behavior: 'auto' });
     updateScrollCollapse();
+    syncHomePolling();
 
     if (subId === 'sub-logs') loadLogs();
     if (subId === 'sub-thermal') loadThermalStatus();
@@ -675,6 +749,7 @@
       $('bottom-nav').hidden = true;
       window.scrollTo({ top: 0, behavior: 'auto' });
       updateScrollCollapse();
+      syncHomePolling();
     } else {
       switchTab(state.currentTab);
     }
@@ -859,7 +934,7 @@
       const arch = (state.stats && state.stats.arch) || 'arm64';
       $('info-arch-vm').textContent = `${arch} · ${vmText}`;
     }
-    if ($('tweaks-vm-sub')) $('tweaks-vm-sub').textContent = `${vmText} · Fstrim & Cleaner schedule`;
+    if ($('tweaks-vm-sub')) $('tweaks-vm-sub').textContent = `${vmText} · Fstrim & Auto-Clean`;
   }
 
   function parseLodTargetList(rawTarget) {
@@ -918,7 +993,7 @@
           const name = formatAppName(pkg);
           const wrap = document.createElement('span');
           wrap.className = 'app-avatar mini';
-          wrap.innerHTML = `<img class="app-icon-img" alt="" hidden /><span class="app-mono-text">${escapeHtml(appInitials(name))}</span>`;
+          wrap.innerHTML = `<img class="app-icon-img" alt="" /><span class="app-mono-text">${escapeHtml(appInitials(name))}</span>`;
           applyAppIcon(wrap.querySelector('.app-icon-img'), wrap.querySelector('.app-mono-text'), pkg, name);
           stackAvatar.appendChild(wrap);
         });
@@ -956,88 +1031,92 @@
   }
 
   async function loadStats() {
+    if (state.statsInFlight) return;
+    state.statsInFlight = true;
     const ksu = hasKsuBridge();
-    const bridgeLabel = ksu ? 'KernelSU Root Bridge' : 'HTTP CGI Bridge';
     const rootChip = $('home-root-chip');
 
-    const data = await apiCall('stats');
-    if (data && data.status === 'ok') {
-      state.bridgeReady = true;
-      state.stats = data;
+    try {
+      const data = await apiCall('stats');
+      if (data && data.status === 'ok') {
+        state.bridgeReady = true;
+        state.stats = data;
 
-      const rootGranted = data.root_granted !== undefined
-        ? String(data.root_granted) === '1'
-        : ksu;
+        const rootGranted = data.root_granted !== undefined
+          ? String(data.root_granted) === '1'
+          : ksu;
 
-      const isStopped = String(data.service || '').toLowerCase().includes('stop');
-      if ($('home-status-dot')) {
-        $('home-status-dot').className = 'status-dot ' + (isStopped ? '' : 'ok');
-      }
-      if ($('home-service-state')) {
-        $('home-service-state').textContent = isStopped ? 'Standby' : 'Running';
-      }
-      if ($('home-pid-chip')) {
-        $('home-pid-chip').textContent = data.pid ? `PID: ${data.pid}` : 'PID: Idle';
-      }
-      if (rootChip) {
-        rootChip.textContent = rootGranted ? 'Root Access: Granted' : 'Root Access: Not Granted';
-        rootChip.className = 'status-pill ' + (rootGranted ? 'ok' : 'err');
-      }
-
-      const memParsed = parseUsageStat(data.mem, data.mem_pct, 'N/A');
-      const zramParsed = parseUsageStat(data.zram, data.zram_pct, 'Disabled');
-
-      if ($('info-kernel')) $('info-kernel').textContent = data.kernel || 'Unknown';
-      if ($('info-device')) $('info-device').textContent = cleanDeviceName(data.device);
-      if ($('info-android')) $('info-android').textContent = data.android || 'Android N/A';
-      if ($('info-modver')) $('info-modver').textContent = data.mod_ver || 'v1.8-beta (build 179)';
-      if ($('info-mem')) $('info-mem').textContent = memParsed.text;
-      if ($('info-ram-pct')) $('info-ram-pct').textContent = memParsed.disabled ? 'N/A' : `${memParsed.pct}%`;
-      if ($('info-ram-bar')) $('info-ram-bar').style.width = `${memParsed.disabled ? 0 : memParsed.pct}%`;
-      if ($('info-zram')) $('info-zram').textContent = zramParsed.text;
-      if ($('info-zram-pct')) $('info-zram-pct').textContent = zramParsed.disabled ? 'Off' : `${zramParsed.pct}%`;
-      if ($('info-zram-bar')) $('info-zram-bar').style.width = `${zramParsed.disabled ? 0 : zramParsed.pct}%`;
-      if ($('info-arch-vm')) $('info-arch-vm').textContent = `${data.arch || 'arm64'} · ${data.vm || 'Balance (60)'}`;
-      if ($('info-profiles')) $('info-profiles').textContent = (data.users || '0:Owner').replace(/,/g, ', ');
-
-      if ($('settings-ver-badge')) $('settings-ver-badge').textContent = data.mod_ver || 'v1.8-beta (179)';
-      if ($('settings-bridge-val')) $('settings-bridge-val').textContent = `Raffxzr · ${ksu ? 'KernelSU' : 'CGI'} (${rootGranted ? 'Root' : 'Limited'})`;
-      if ($('settings-users-val')) $('settings-users-val').textContent = (data.users || '0:Owner').replace(/,/g, ', ');
-      if ($('about-version')) $('about-version').textContent = `Version ${data.mod_ver || 'v1.8-beta (build 179)'}`;
-
-      // Thermal & Doze switches on Tweaks tab
-      const thermText = data.thermal || 'Stock';
-      const thermOn = /killed|auto|active|spoof/i.test(thermText) && !/stock/i.test(thermText);
-      if ($('sw-tweaks-thermal')) $('sw-tweaks-thermal').checked = thermOn;
-      if ($('tweaks-thermal-status')) $('tweaks-thermal-status').textContent = `Status: ${thermText}`;
-
-      const dozeText = data.doze || 'Disabled';
-      const dozeOn = /run|standby|active/i.test(dozeText) && !/disabl/i.test(dozeText);
-      if ($('sw-tweaks-doze')) $('sw-tweaks-doze').checked = dozeOn;
-      if ($('tweaks-doze-status')) $('tweaks-doze-status').textContent = `Daemon status: ${dozeText}`;
-
-      if ($('kernel-cleaner-status')) $('kernel-cleaner-status').textContent = `Cron service: ${data.service || 'Stopped'}`;
-      if ($('sw-cleaner-daemon')) $('sw-cleaner-daemon').checked = (data.service || '').toLowerCase().includes('running');
-
-      populateUserSelector(data.users || '0:Owner');
-      refreshVmSelection();
-      if (data.lod) {
-        state.lod.badge = data.lod;
-        if ($('stat-lod-badge')) {
-          $('stat-lod-badge').textContent = data.lod;
-          $('stat-lod-badge').className = 'tonal-pill' + (data.lod === 'Disabled' ? '' : ' ok');
+        const isStopped = String(data.service || '').toLowerCase().includes('stop');
+        if ($('home-status-dot')) {
+          $('home-status-dot').className = 'status-dot ' + (isStopped ? '' : 'ok');
         }
+        if ($('home-service-state')) {
+          $('home-service-state').textContent = isStopped ? 'Standby' : 'Running';
+        }
+        if ($('home-pid-chip')) {
+          $('home-pid-chip').textContent = data.pid ? `PID: ${data.pid}` : 'PID: Idle';
+        }
+        if (rootChip) {
+          rootChip.textContent = rootGranted ? 'Root Access: Granted' : 'Root Access: Not Granted';
+          rootChip.className = 'status-pill ' + (rootGranted ? 'ok' : 'err');
+        }
+
+        const memParsed = parseUsageStat(data.mem, data.mem_pct, 'N/A');
+        const zramParsed = parseUsageStat(data.zram, data.zram_pct, 'Disabled');
+
+        if ($('info-kernel')) $('info-kernel').textContent = data.kernel || 'Unknown';
+        if ($('info-device')) $('info-device').textContent = cleanDeviceName(data.device);
+        if ($('info-android')) $('info-android').textContent = data.android || 'Android N/A';
+        if ($('info-modver')) $('info-modver').textContent = data.mod_ver || 'v1.8-beta (build 179)';
+        if ($('info-mem')) $('info-mem').textContent = memParsed.text;
+        if ($('info-ram-pct')) $('info-ram-pct').textContent = memParsed.disabled ? 'N/A' : `${memParsed.pct}%`;
+        if ($('info-ram-bar')) $('info-ram-bar').style.width = `${memParsed.disabled ? 0 : memParsed.pct}%`;
+        if ($('info-zram')) $('info-zram').textContent = zramParsed.text;
+        if ($('info-zram-pct')) $('info-zram-pct').textContent = zramParsed.disabled ? 'Off' : `${zramParsed.pct}%`;
+        if ($('info-zram-bar')) $('info-zram-bar').style.width = `${zramParsed.disabled ? 0 : zramParsed.pct}%`;
+        if ($('info-arch-vm')) $('info-arch-vm').textContent = `${data.arch || 'arm64'} · ${data.vm || 'Balance (60)'}`;
+        if ($('info-profiles')) $('info-profiles').textContent = (data.users || '0:Owner').replace(/,/g, ', ');
+
+        if ($('settings-ver-badge')) $('settings-ver-badge').textContent = data.mod_ver || 'v1.8-beta (179)';
+        if ($('settings-bridge-val')) $('settings-bridge-val').textContent = `Raffxzr · KernelSU Next (${rootGranted ? 'Root' : 'Limited'})`;
+        if ($('settings-users-val')) $('settings-users-val').textContent = (data.users || '0:Owner').replace(/,/g, ', ');
+        if ($('about-version')) $('about-version').textContent = `Version ${data.mod_ver || 'v1.8-beta (build 179)'}`;
+
+        const thermText = data.thermal || 'Stock';
+        const thermOn = /killed|auto|active|spoof/i.test(thermText) && !/stock/i.test(thermText);
+        if ($('sw-tweaks-thermal')) $('sw-tweaks-thermal').checked = thermOn;
+        if ($('tweaks-thermal-status')) $('tweaks-thermal-status').textContent = `Status: ${thermText}`;
+
+        const dozeText = data.doze || 'Disabled';
+        const dozeOn = /run|standby|active/i.test(dozeText) && !/disabl/i.test(dozeText);
+        if ($('sw-tweaks-doze')) $('sw-tweaks-doze').checked = dozeOn;
+        if ($('tweaks-doze-status')) $('tweaks-doze-status').textContent = `Daemon status: ${dozeText}`;
+
+        if ($('kernel-cleaner-status')) $('kernel-cleaner-status').textContent = `Auto-clean service: ${data.service || 'Stopped'}`;
+        if ($('sw-cleaner-daemon')) $('sw-cleaner-daemon').checked = (data.service || '').toLowerCase().includes('running');
+
+        populateUserSelector(data.users || '0:Owner');
+        refreshVmSelection();
+        if (data.lod) {
+          state.lod.badge = data.lod;
+          if ($('stat-lod-badge')) {
+            $('stat-lod-badge').textContent = data.lod;
+            $('stat-lod-badge').className = 'tonal-pill' + (data.lod === 'Disabled' ? '' : ' ok');
+          }
+        }
+      } else {
+        state.bridgeReady = false;
+        if ($('home-status-dot')) $('home-status-dot').className = 'status-dot err';
+        if ($('home-service-state')) $('home-service-state').textContent = 'Bridge Offline';
+        if ($('home-pid-chip')) $('home-pid-chip').textContent = 'PID: --';
+        if (rootChip) {
+          rootChip.textContent = 'Root Access: Not Granted';
+          rootChip.className = 'status-pill err';
+        }
+        if ($('settings-bridge-val')) $('settings-bridge-val').textContent = 'Raffxzr · Bridge Offline';
       }
-    } else {
-      state.bridgeReady = false;
-      if ($('home-status-dot')) $('home-status-dot').className = 'status-dot err';
-      if ($('home-service-state')) $('home-service-state').textContent = 'Bridge Offline';
-      if ($('home-pid-chip')) $('home-pid-chip').textContent = 'PID: --';
-      if (rootChip) {
-        rootChip.textContent = 'Root Access: Not Granted';
-        rootChip.className = 'status-pill err';
-      }
-      if ($('settings-bridge-val')) $('settings-bridge-val').textContent = 'Raffxzr · Bridge Offline';
+    } finally {
+      state.statsInFlight = false;
     }
   }
 
@@ -1156,9 +1235,9 @@
 
       const limMb = Math.round(Number(state.cleaner.limit) / 1024);
       const limStr = limMb >= 1000 ? `${(limMb / 1000).toFixed(limMb % 1000 === 0 ? 0 : 1)} GB` : `${limMb} MB`;
-      const cronMatch = state.cleaner.cron.match(/\*\/(\d+)/);
-      const cronStr = cronMatch ? `Cron ${cronMatch[1]}h` : 'Daily';
-      if ($('tweaks-clean-sub')) $('tweaks-clean-sub').textContent = `${limStr} · ${cronStr}`;
+      const intervalMatch = state.cleaner.cron.match(/\*\/(\d+)/);
+      const intervalStr = intervalMatch ? `Every ${intervalMatch[1]}h` : 'Every 24h';
+      if ($('tweaks-clean-sub')) $('tweaks-clean-sub').textContent = `${limStr} · ${intervalStr}`;
     }
   }
 
@@ -1288,7 +1367,7 @@
 
       row.innerHTML = `
         <span class="app-avatar" aria-hidden="true">
-          <img class="app-icon-img" alt="" hidden />
+          <img class="app-icon-img" alt="" />
           <span class="app-mono-text">${escapeHtml(appInitials(item.label))}</span>
         </span>
         <span class="row-copy">
@@ -1692,7 +1771,7 @@
 
         btn.innerHTML = `
           <span class="app-avatar" aria-hidden="true">
-            <img class="app-icon-img" alt="" hidden />
+            <img class="app-icon-img" alt="" />
             <span class="app-mono-text">${escapeHtml(appInitials(entry.label))}</span>
           </span>
           <span class="row-copy">
@@ -1823,19 +1902,15 @@
     reader.readAsDataURL(file);
   }
 
-  /* DOM event bindings */
   function bindEvents() {
-    // Bottom Navigation
     document.querySelectorAll('#bottom-nav .nav-pill').forEach((btn) => {
       btn.addEventListener('click', () => switchTab(btn.dataset.tab));
     });
 
-    // Sub-page Back buttons
     document.querySelectorAll('.sub-back-btn').forEach((btn) => {
       btn.addEventListener('click', closeSubpage);
     });
 
-    // Modal backdrop / close / Escape key
     if ($('btn-modal-close')) $('btn-modal-close').addEventListener('click', closeModal);
     if ($('app-modal-backdrop')) {
       $('app-modal-backdrop').addEventListener('click', (e) => {
@@ -1852,11 +1927,9 @@
       }
     });
 
-    // Home Tab
-    $('btn-home-refresh').addEventListener('click', async () => {
-      showToast('Refreshing status...');
-      await Promise.all([loadStats(), loadThermalStatus(), loadLodStatus(false)]);
-    });
+    if ($('btn-home-logs')) {
+      $('btn-home-logs').addEventListener('click', () => openSubpage('sub-logs'));
+    }
     $('btn-device-accordion').addEventListener('click', () => {
       const btn = $('btn-device-accordion');
       const collapse = $('device-info-collapse');
@@ -2389,15 +2462,16 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
         html: `
           <div class="segmented-stack">
             <div class="seg-row"><span class="row-copy"><span class="row-title">Licking-Thermal</span><span class="row-sub">fuckyoustan · Thermal throttling killer engine</span></span></div>
-            <div class="seg-row"><span class="row-copy"><span class="row-title">Cleaner &amp; Flush Reborn</span><span class="row-sub">taamarin &amp; @WeAreRavenS · Cache &amp; RAM flush base</span></span></div>
-            <div class="seg-row"><span class="row-copy"><span class="row-title">Extreme &amp; Universal GMS Doze</span><span class="row-sub">Skyghost090 &amp; gloeyisk · GMS Doze XML patchbase</span></span></div>
+            <div class="seg-row"><span class="row-copy"><span class="row-title">Cache Cleaner</span><span class="row-sub">taamarin · Periodic cache cleaner base</span></span></div>
+            <div class="seg-row"><span class="row-copy"><span class="row-title">Flush RAM Reborn</span><span class="row-sub">WeAreRavenS (t.me/WeAreRavenS) · Reborn memory flush base</span></span></div>
+            <div class="seg-row"><span class="row-copy"><span class="row-title">Extreme GMS Doze</span><span class="row-sub">Skyghost090 · Extreme Doze module base</span></span></div>
+            <div class="seg-row"><span class="row-copy"><span class="row-title">Universal GMS Doze</span><span class="row-sub">gloeyisk · GMS Doze XML patchbase</span></span></div>
           </div>
         `,
         actions: [{ label: 'Close', variant: 'primary' }]
       });
     });
 
-    // Sub-page: Logs
     $('btn-refresh-logs').addEventListener('click', async () => {
       showToast('Refreshing logs...');
       await loadLogs();
@@ -2411,14 +2485,20 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
       $('live-console-output').textContent = `[${nowTime()}] Console cleared.`;
     });
     window.addEventListener('scroll', updateScrollCollapse, { passive: true });
+    document.addEventListener('visibilitychange', () => {
+      syncHomePolling();
+      if (state.currentTab === 'home' && state.subStack.length === 0 && document.visibilityState === 'visible') {
+        loadStats();
+      }
+    });
   }
 
-  /* Entry point */
   function init() {
     syncPersonalizationDOM();
     updateScrollCollapse();
     bindEvents();
     loadStats();
+    syncHomePolling();
     loadThermalStatus();
     loadLodStatus();
     loadWhitelist();
